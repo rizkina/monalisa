@@ -1,0 +1,175 @@
+{% extends "base.html" %}
+{% block title %}Scan QR Pinjam Alat - NetLab TKJ{% endblock %}
+{% block content %}
+<div class="row justify-content-center g-4">
+    <div class="col-lg-6">
+        <div class="card border-0 shadow-sm">
+            <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center">
+                <h5 class="fw-bold mb-0"><i class="bi bi-qr-code-scan me-2 text-primary"></i>Scan QR Code Alat</h5>
+                <div class="d-flex gap-2">
+                    <button type="button" id="btnStartCam" class="btn btn-primary btn-sm">
+                        <i class="bi bi-camera-video me-1"></i>Aktifkan Kamera
+                    </button>
+                    <button type="button" id="btnStopCam" class="btn btn-outline-danger btn-sm d-none">
+                        Stop Kamera
+                    </button>
+                </div>
+            </div>
+            <div class="card-body">
+                <div id="qrReader" class="rounded overflow-hidden border bg-dark text-white text-center mb-3" style="min-height: 220px;">
+                    <div class="py-5 text-secondary small">Klik "Aktifkan Kamera" lalu arahkan ke stiker QR Code pada alat.</div>
+                </div>
+                <div id="camErrorMsg" class="alert alert-warning small d-none"></div>
+
+                <hr>
+                <label class="form-label small fw-semibold">Atau Ketik / Scan USB Barcode Kode Aset:</label>
+                <div class="input-group input-group-sm">
+                    <input type="text" id="manualKodeInput" class="form-control" placeholder="Contoh: TKJ-PC-01" autofocus>
+                    <button type="button" id="btnCekManual" class="btn btn-outline-primary">Cek Barang</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-lg-5">
+        <div class="card border-0 shadow-sm">
+            <div class="card-header bg-white py-3">
+                <h5 class="fw-bold mb-0"><i class="bi bi-box-seam me-2 text-success"></i>Detail Alat Terdeteksi</h5>
+            </div>
+            <div class="card-body small" id="detailPlaceholder">
+                <p class="text-muted mb-0">Belum ada QR Code yang dipindai. Hasil pemindaian akan muncul di sini.</p>
+            </div>
+
+            <div class="card-body small d-none" id="detailCard">
+                <div id="scanAlert" class="alert py-2 mb-3 d-none"></div>
+                <table class="table table-sm mb-3">
+                    <tr><th style="width: 35%;">Kode Aset</th><td><code class="fw-bold fs-6" id="dKode"></code></td></tr>
+                    <tr><th>Nama Barang</th><td class="fw-semibold" id="dNama"></td></tr>
+                    <tr><th>Kategori / Merk</th><td id="dKatMerk"></td></tr>
+                    <tr><th>Lokasi</th><td id="dLokasi"></td></tr>
+                    <tr><th>Kondisi / Status</th><td id="dStatus"></td></tr>
+                </table>
+
+                <form method="POST" action="{{ url_for('scan_pinjam') }}" id="formPinjamCepat" class="d-none">
+                    <input type="hidden" name="kode_aset" id="formKodeAset">
+                    <div class="mb-3">
+                        <label class="form-label fw-semibold">Keperluan Praktik *</label>
+                        <input type="text" name="keperluan" class="form-control form-control-sm"
+                               placeholder="Contoh: Praktik Konfigurasi VLAN / UKK" required maxlength="200">
+                    </div>
+                    <button type="submit" class="btn btn-success w-100">
+                        <i class="bi bi-check2-circle me-1"></i>Pinjam Alat Ini Sekarang
+                    </button>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+<script>
+    const btnStart = document.getElementById("btnStartCam");
+    const btnStop = document.getElementById("btnStopCam");
+    const camError = document.getElementById("camErrorMsg");
+    const manualInput = document.getElementById("manualKodeInput");
+    let html5Qr = null;
+    let lastScanned = "";
+
+    async function cekKodeBarang(kode) {
+        const clean = (kode || "").trim().toUpperCase();
+        if (!clean) return;
+        manualInput.value = clean;
+
+        try {
+            const resp = await fetch("{{ url_for('api_barang_cek') }}?kode=" + encodeURIComponent(clean));
+            const data = await resp.json();
+
+            document.getElementById("detailPlaceholder").classList.add("d-none");
+            document.getElementById("detailCard").classList.remove("d-none");
+
+            const alertBox = document.getElementById("scanAlert");
+            const formPinjam = document.getElementById("formPinjamCepat");
+
+            if (!data.ok) {
+                alertBox.className = "alert alert-danger py-2 mb-3";
+                alertBox.textContent = data.message;
+                document.getElementById("dKode").textContent = clean;
+                document.getElementById("dNama").textContent = "-";
+                document.getElementById("dKatMerk").textContent = "-";
+                document.getElementById("dLokasi").textContent = "-";
+                document.getElementById("dStatus").textContent = "-";
+                formPinjam.classList.add("d-none");
+                return;
+            }
+
+            document.getElementById("dKode").textContent = data.kode_aset;
+            document.getElementById("dNama").textContent = data.nama_barang;
+            document.getElementById("dKatMerk").textContent = `${data.kategori} / ${data.merk_tipe}`;
+            document.getElementById("dLokasi").textContent = data.lokasi_ruang;
+            document.getElementById("dStatus").innerHTML =
+                `<span class="badge bg-light text-dark border">${data.kondisi}</span> ` +
+                `<span class="badge ${data.status === 'Tersedia' ? 'bg-success' : 'bg-warning text-dark'}">${data.status}</span>`;
+
+            if (data.status === "Tersedia") {
+                alertBox.className = "alert alert-success py-2 mb-3";
+                alertBox.textContent = "Alat tersedia! Isi keperluan di bawah untuk meminjam.";
+                document.getElementById("formKodeAset").value = data.kode_aset;
+                formPinjam.classList.remove("d-none");
+            } else {
+                alertBox.className = "alert alert-warning py-2 mb-3";
+                alertBox.textContent = data.peminjam_aktif
+                    ? `Alat sedang dipinjam oleh: ${data.peminjam_aktif}`
+                    : `Alat tidak tersedia (Status: ${data.status})`;
+                formPinjam.classList.add("d-none");
+            }
+        } catch (err) {
+            alert("Gagal mengecek kode barang.");
+        }
+    }
+
+    async function stopCamera() {
+        if (html5Qr) {
+            try { await html5Qr.stop(); } catch (e) {}
+            html5Qr = null;
+        }
+        btnStart.classList.remove("d-none");
+        btnStop.classList.add("d-none");
+    }
+
+    btnStart.addEventListener("click", async () => {
+        camError.classList.add("d-none");
+        try {
+            html5Qr = new Html5Qrcode("qrReader");
+            await html5Qr.start(
+                { facingMode: "environment" },
+                { fps: 10, qrbox: { width: 220, height: 220 } },
+                (decodedText) => {
+                    if (decodedText !== lastScanned) {
+                        lastScanned = decodedText;
+                        cekKodeBarang(decodedText);
+                        stopCamera();
+                    }
+                }
+            );
+            lastScanned = "";
+            btnStart.classList.add("d-none");
+            btnStop.classList.remove("d-none");
+        } catch (err) {
+            camError.classList.remove("d-none");
+            camError.textContent =
+                "Kamera tidak dapat diakses (pastikan izin kamera aktif dan dibuka via localhost atau HTTPS). Gunakan kolom input manual di bawah sebagai alternatif.";
+        }
+    });
+
+    btnStop.addEventListener("click", stopCamera);
+    document.getElementById("btnCekManual").addEventListener("click", () => cekKodeBarang(manualInput.value));
+    manualInput.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") {
+            e.preventDefault();
+            cekKodeBarang(manualInput.value);
+        }
+    });
+</script>
+{% endblock %}

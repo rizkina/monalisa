@@ -1,0 +1,160 @@
+{% extends "base.html" %}
+{% block title %}Pengaturan Server Dapodik - NetLab TKJ{% endblock %}
+{% block content %}
+<div class="row g-4">
+    <div class="col-lg-7">
+        <div class="card border-0 shadow-sm">
+            <div class="card-header bg-white py-3">
+                <h5 class="fw-bold mb-0"><i class="bi bi-server me-2 text-primary"></i>Pengaturan Server Web Service Dapodik</h5>
+            </div>
+            <div class="card-body">
+                <form method="POST" action="{{ url_for('dapodik_save') }}" id="dapodikForm">
+                    <div class="mb-3">
+                        <label class="form-label fw-semibold">Mode Sumber Data</label>
+                        <select name="mode" id="modeSelect" class="form-select">
+                            <option value="mock" {% if cfg and cfg.mode == 'mock' %}selected{% endif %}>
+                                Mode Simulasi (Mock JSON - Aman untuk Demo/Offline)
+                            </option>
+                            <option value="live" {% if cfg and cfg.mode == 'live' %}selected{% endif %}>
+                                Mode Live (Server Dapodik Sekolah via LAN/Localhost)
+                            </option>
+                        </select>
+                        <div class="form-text">Gunakan mode Simulasi saat merekam video CS50x atau menguji tanpa server sekolah.</div>
+                    </div>
+
+                    <div id="liveFields">
+                        <div class="mb-3">
+                            <label class="form-label fw-semibold">Alamat IP / URL Server Dapodik</label>
+                            <input type="text" name="server_url" id="serverUrl" class="form-control"
+                                   value="{{ cfg.server_url if cfg else 'http://localhost:5774' }}"
+                                   placeholder="Contoh: http://192.168.1.10:5774">
+                            <div class="form-text">Sertakan port Web Service Dapodik (standar: <code>5774</code>).</div>
+                        </div>
+
+                        <div class="mb-3">
+                            <label class="form-label fw-semibold">NPSN Sekolah</label>
+                            <input type="text" name="npsn" id="npsnInput" class="form-control"
+                                   value="{{ cfg.npsn if cfg else '' }}"
+                                   placeholder="Contoh: 20339164">
+                        </div>
+
+                        <div class="mb-3">
+                            <label class="form-label fw-semibold">Token Web Service Dapodik</label>
+                            <div class="input-group">
+                                <input type="password" name="token" id="tokenInput" class="form-control"
+                                       placeholder="{% if cfg and cfg.token %}Token tersimpan (kosongkan jika tidak ingin mengubah){% else %}Masukkan token WebService Dapodik{% endif %}">
+                                <button class="btn btn-outline-secondary" type="button" id="toggleTokenBtn" title="Tampilkan/Sembunyikan">
+                                    <i class="bi bi-eye" id="toggleTokenIcon"></i>
+                                </button>
+                            </div>
+                            <div class="form-text">Token didapatkan dari menu <em>Pengaturan &rarr; Web Service</em> pada aplikasi Dapodik.</div>
+                        </div>
+                    </div>
+
+                    <div id="testResultBox" class="alert d-none mb-3" role="alert"></div>
+
+                    <div class="d-flex flex-wrap gap-2">
+                        <button type="submit" class="btn btn-primary">
+                            <i class="bi bi-save me-1"></i>Simpan Pengaturan
+                        </button>
+                        <button type="button" class="btn btn-outline-info" id="testConnBtn">
+                            <i class="bi bi-wifi me-1"></i>Uji Koneksi Server
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-lg-5">
+        <div class="card border-0 shadow-sm mb-3">
+            <div class="card-header bg-white py-3">
+                <h5 class="fw-bold mb-0"><i class="bi bi-arrow-repeat me-2 text-success"></i>Eksekusi Sinkronisasi</h5>
+            </div>
+            <div class="card-body">
+                <p class="small text-muted">
+                    Menarik data terbaru Sekolah, Rombel, GTK (Guru/Tendik), dan Peserta Didik sesuai konfigurasi yang tersimpan di samping.
+                </p>
+                <div class="bg-light p-3 rounded mb-3 small">
+                    <div><strong>Mode Aktif:</strong> {{ cfg.mode|upper if cfg else 'MOCK' }}</div>
+                    <div><strong>Server:</strong> <code>{{ cfg.server_url if cfg else '-' }}</code></div>
+                    <div><strong>Status Terakhir:</strong> {{ cfg.last_sync_status if cfg and cfg.last_sync_status else 'Belum pernah disinkronkan' }}</div>
+                </div>
+                <form method="POST" action="{{ url_for('dapodik_sync') }}" id="syncForm">
+                    <button type="submit" class="btn btn-success w-100" id="syncBtn">
+                        <i class="bi bi-cloud-download me-1"></i>Sinkronkan Data Sekarang
+                    </button>
+                </form>
+            </div>
+        </div>
+
+        {% if sekolah %}
+        <div class="card border-danger border-opacity-25 shadow-sm mt-3">
+            <div class="card-body small">
+                <div class="fw-bold text-danger mb-1"><i class="bi bi-exclamation-triangle me-1"></i>Ganti Sekolah / Pindah Mode</div>
+                <p class="text-muted mb-2">
+                    Jika ingin berpindah dari Mode Simulasi ke NPSN sekolah asli, kosongkan data Dapodik terlebih dahulu.
+                </p>
+                <form method="POST" action="{{ url_for('dapodik_reset') }}" onsubmit="return confirm('Yakin ingin mengosongkan data Sekolah, Rombel, GTK, dan Siswa saat ini?');">
+                    <button type="submit" class="btn btn-outline-danger btn-sm">Reset Data Dapodik Lokal</button>
+                </form>
+            </div>
+        </div>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+    // 1. Toggle Tampilkan/Sembunyikan Token
+    const tokenInput = document.getElementById("tokenInput");
+    const toggleBtn = document.getElementById("toggleTokenBtn");
+    const toggleIcon = document.getElementById("toggleTokenIcon");
+
+    toggleBtn.addEventListener("click", () => {
+        const isPassword = tokenInput.type === "password";
+        tokenInput.type = isPassword ? "text" : "password";
+        toggleIcon.className = isPassword ? "bi bi-eye-slash" : "bi bi-eye";
+    });
+
+    // 2. Uji Koneksi via Fetch API (JavaScript)
+    const testBtn = document.getElementById("testConnBtn");
+    const resultBox = document.getElementById("testResultBox");
+
+    testBtn.addEventListener("click", async () => {
+        testBtn.disabled = true;
+        testBtn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Menguji...';
+        resultBox.className = "alert d-none";
+
+        try {
+            const response = await fetch("{{ url_for('dapodik_test') }}", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    mode: document.getElementById("modeSelect").value,
+                    server_url: document.getElementById("serverUrl").value,
+                    npsn: document.getElementById("npsnInput").value,
+                    token: tokenInput.value
+                })
+            });
+            const data = await response.json();
+            resultBox.className = `alert ${data.ok ? "alert-success" : "alert-danger"} mb-3`;
+            resultBox.textContent = data.message;
+        } catch (err) {
+            resultBox.className = "alert alert-danger mb-3";
+            resultBox.textContent = "Gagal menghubungi backend aplikasi.";
+        } finally {
+            testBtn.disabled = false;
+            testBtn.innerHTML = '<i class="bi bi-wifi me-1"></i>Uji Koneksi Server';
+        }
+    });
+
+    // 3. Indikator Loading saat Sinkronisasi Berjalan
+    document.getElementById("syncForm").addEventListener("submit", () => {
+        const syncBtn = document.getElementById("syncBtn");
+        syncBtn.disabled = true;
+        syncBtn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Menyinkronkan data...';
+    });
+</script>
+{% endblock %}

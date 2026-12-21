@@ -1,0 +1,15 @@
+# Lingkungan Virtual & Cache Python
+venv/
+.venv/
+__pycache__/
+*.py[cod]
+
+# File Rahasia & Database Lokal
+.env
+*.db
+instance/
+*.sqlite
+*.sqlite3
+
+# File dump JSON asli sekolah (jika ada untuk tes lokal)
+*real*.json

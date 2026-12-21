@@ -1,0 +1,306 @@
+{% extends "base.html" %}
+{% block title %}Cetak Label QR Code Barang - NetLab TKJ{% endblock %}
+{% block content %}
+<style>
+    :root {
+        --card-min-w: 175px;
+        --card-pad: 10px;
+        --font-school: 10px;
+        --font-code: 13px;
+        --font-name: 11px;
+    }
+    .qr-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(var(--card-min-w), 1fr));
+        gap: 10px;
+    }
+    .qr-card {
+        border: 1px dashed #888;
+        padding: var(--card-pad);
+        text-align: center;
+        background: #fff;
+        page-break-inside: avoid;
+        break-inside: avoid;
+        border-radius: 4px;
+    }
+    .qr-card.is-unchecked {
+        opacity: 0.45;
+        background: #f8f9fa;
+    }
+    .qr-box {
+        display: flex;
+        justify-content: center;
+        align-items: center;
+        margin: 5px 0;
+    }
+    .qr-school { font-size: var(--font-school); line-height: 1.2; }
+    .qr-code-text { font-size: var(--font-code); line-height: 1.2; }
+    .qr-name-text { font-size: var(--font-name); line-height: 1.2; }
+    .qr-loc-text { font-size: var(--font-school); line-height: 1.2; }
+    .compact-mode .qr-school,
+    .compact-mode .qr-loc-text {
+        display: none !important;
+    }
+
+    @media print {
+        nav, .no-print, .alert { display: none !important; }
+        body { background: #fff !important; }
+        .container, .container-fluid { max-width: 100% !important; padding: 0 !important; margin: 0 !important; }
+        .qr-card.d-none-print { display: none !important; }
+        .qr-card.d-none-search { display: block !important; }
+        .qr-card.is-unchecked { display: none !important; }
+    }
+</style>
+
+<div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2 no-print">
+    <div>
+        <h3 class="fw-bold mb-0"><i class="bi bi-qr-code me-2 text-primary"></i>Cetak Label QR Code Barang</h3>
+        <small class="text-muted">Atur ukuran stiker & centang beberapa barang yang ingin dicetak sekaligus.</small>
+    </div>
+    <div class="d-flex flex-wrap gap-2">
+        <a href="{{ url_for('barang_list') }}" class="btn btn-outline-secondary btn-sm">
+            <i class="bi bi-arrow-left me-1"></i>Kembali
+        </a>
+        <button type="button" id="btnPrintQr" onclick="window.print()" class="btn btn-success btn-sm">
+            <i class="bi bi-printer me-1"></i>Cetak (<span id="selectedQrCount">0</span>) Stiker QR
+        </button>
+    </div>
+</div>
+
+<!-- Panel Pengaturan Ukuran & Seleksi Massal -->
+<div class="card border-0 shadow-sm mb-3 no-print">
+    <div class="card-body small">
+        <div class="row g-3 align-items-end">
+            <!-- Preset Ukuran -->
+            <div class="col-md-4">
+                <label class="form-label fw-semibold mb-1">1. Preset Ukuran Label</label>
+                <div class="btn-group btn-group-sm w-100" role="group">
+                    <button type="button" class="btn btn-outline-primary size-preset" data-preset="small">Kecil (Alat Mini)</button>
+                    <button type="button" class="btn btn-primary size-preset active" data-preset="medium">Sedang (Standar)</button>
+                    <button type="button" class="btn btn-outline-primary size-preset" data-preset="large">Besar (PC/Rack)</button>
+                </div>
+            </div>
+
+            <!-- Slider Ukuran QR -->
+            <div class="col-md-3">
+                <label class="form-label fw-semibold mb-1">
+                    Ukuran QR: <code id="qrSizeLabel">105 px</code>
+                </label>
+                <input type="range" id="qrSizeRange" class="form-range" min="50" max="160" step="5" value="105">
+            </div>
+
+            <!-- Opsi Ringkas -->
+            <div class="col-md-5 d-flex flex-wrap gap-3 align-items-center">
+                <div class="form-check form-switch mb-0">
+                    <input class="form-check-input" type="checkbox" id="chkCompactMode">
+                    <label class="form-check-label" for="chkCompactMode">Mode Ringkas (Tanpa Sekolah/Lokasi)</label>
+                </div>
+                <div class="form-check form-switch mb-0">
+                    <input class="form-check-input" type="checkbox" id="chkOnlySelected">
+                    <label class="form-check-label" for="chkOnlySelected">Tampilkan yang dicentang saja</label>
+                </div>
+            </div>
+        </div>
+
+        <hr class="my-3">
+
+        <!-- Filter & Aksi Pilih Massal -->
+        <div class="row g-2 align-items-center">
+            <div class="col-md-4">
+                <input type="text" id="quickSearchQr" class="form-control form-control-sm"
+                       placeholder="Cari cepat kode/nama (misal: MTK atau Crimping)...">
+            </div>
+            <div class="col-md-8 d-flex flex-wrap gap-2 justify-content-md-end">
+                <button type="button" id="btnCheckVisible" class="btn btn-outline-success btn-sm">
+                    <i class="bi bi-check2-all me-1"></i>Centang yang Tampil
+                </button>
+                <button type="button" id="btnUncheckAll" class="btn btn-outline-danger btn-sm">
+                    <i class="bi bi-x-square me-1"></i>Kosongkan Semua Pilihan
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Filter Server (Kategori & Lokasi) -->
+<div class="card border-0 shadow-sm mb-3 no-print">
+    <div class="card-body py-2">
+        <form method="GET" action="{{ url_for('barang_cetak_qr') }}" class="row g-2 align-items-center">
+            <div class="col-md-5">
+                <select name="kategori" class="form-select form-select-sm">
+                    <option value="">Semua Kategori</option>
+                    {% for kat in kategori_list %}
+                    <option value="{{ kat }}" {% if kategori_filter == kat %}selected{% endif %}>{{ kat }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="col-md-5">
+                <input type="text" name="lokasi" value="{{ lokasi_filter }}" class="form-control form-control-sm" placeholder="Filter lokasi (misal: Lab TKJ 1)...">
+            </div>
+            <div class="col-md-2">
+                <button type="submit" class="btn btn-primary btn-sm w-100">Terapkan Filter</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- Grid Stiker QR -->
+<div class="qr-grid" id="qrGrid">
+    {% for b in items %}
+    <div class="qr-card"
+         data-code="{{ b.kode_aset }}"
+         data-search="{{ (b.kode_aset ~ ' ' ~ b.nama_barang ~ ' ' ~ b.kategori ~ ' ' ~ (b.lokasi_ruang or ''))|lower }}">
+        <div class="form-check text-start no-print mb-1">
+            <input class="form-check-input qr-check" type="checkbox" checked>
+            <small class="text-muted">Cetak</small>
+        </div>
+        <div class="fw-bold qr-school">{{ sekolah.nama if sekolah else 'LAB TKJ' }}</div>
+        <div class="qr-box"></div>
+        <div class="fw-bold font-monospace qr-code-text">{{ b.kode_aset }}</div>
+        <div class="text-truncate qr-name-text" title="{{ b.nama_barang }}">{{ b.nama_barang }}</div>
+        <div class="text-muted qr-loc-text">{{ b.lokasi_ruang or '-' }}</div>
+    </div>
+    {% else %}
+    <div class="text-muted">Tidak ada barang untuk dicetak QR-nya.</div>
+    {% endfor %}
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<script>
+    const qrGrid = document.getElementById("qrGrid");
+    const cards = Array.from(document.querySelectorAll(".qr-card"));
+    const sizeRange = document.getElementById("qrSizeRange");
+    const sizeLabel = document.getElementById("qrSizeLabel");
+    const countLabel = document.getElementById("selectedQrCount");
+    const btnPrint = document.getElementById("btnPrintQr");
+    const quickSearch = document.getElementById("quickSearchQr");
+    const chkCompact = document.getElementById("chkCompactMode");
+    const chkOnlySelected = document.getElementById("chkOnlySelected");
+
+    const PRESETS = {
+        small:  { qr: 65,  cardMinW: 112, pad: 6,  fSchool: 8,  fCode: 10, fName: 9  },
+        medium: { qr: 105, cardMinW: 175, pad: 10, fSchool: 10, fCode: 13, fName: 11 },
+        large:  { qr: 145, cardMinW: 230, pad: 14, fSchool: 11, fCode: 15, fName: 12 }
+    };
+
+    function applyCardCss(qrSize, presetObj = null) {
+        const cardW = presetObj ? presetObj.cardMinW : Math.max(100, qrSize + 55);
+        const pad = presetObj ? presetObj.pad : (qrSize < 80 ? 6 : (qrSize > 130 ? 14 : 10));
+        const fSchool = presetObj ? presetObj.fSchool : (qrSize < 80 ? 8 : 10);
+        const fCode = presetObj ? presetObj.fCode : (qrSize < 80 ? 10 : (qrSize > 130 ? 15 : 13));
+        const fName = presetObj ? presetObj.fName : (qrSize < 80 ? 9 : 11);
+
+        document.documentElement.style.setProperty("--card-min-w", cardW + "px");
+        document.documentElement.style.setProperty("--card-pad", pad + "px");
+        document.documentElement.style.setProperty("--font-school", fSchool + "px");
+        document.documentElement.style.setProperty("--font-code", fCode + "px");
+        document.documentElement.style.setProperty("--font-name", fName + "px");
+    }
+
+    function renderAllQr(size) {
+        sizeLabel.textContent = size + " px";
+        cards.forEach((card) => {
+            const box = card.querySelector(".qr-box");
+            box.innerHTML = "";
+            new QRCode(box, {
+                text: card.dataset.code,
+                width: size,
+                height: size,
+                correctLevel: QRCode.CorrectLevel.M
+            });
+        });
+    }
+
+    function updateSelectionState() {
+        let selected = 0;
+        cards.forEach((card) => {
+            const chk = card.querySelector(".qr-check");
+            const checked = chk.checked;
+            if (checked) selected++;
+            card.classList.toggle("d-none-print", !checked);
+            card.classList.toggle("is-unchecked", !checked);
+        });
+        countLabel.textContent = selected;
+        btnPrint.disabled = selected === 0;
+        applyVisibilityFilters();
+    }
+
+    function applyVisibilityFilters() {
+        const kw = quickSearch.value.trim().toLowerCase();
+        const onlySel = chkOnlySelected.checked;
+        cards.forEach((card) => {
+            const checked = card.querySelector(".qr-check").checked;
+            const matchSearch = card.dataset.search.includes(kw);
+            const matchSel = !onlySel || checked;
+            const visible = matchSearch && matchSel;
+            card.style.display = visible ? "" : "none";
+            card.classList.toggle("d-none-search", !matchSearch);
+        });
+    }
+
+    // Event Preset Ukuran
+    document.querySelectorAll(".size-preset").forEach((btn) => {
+        btn.addEventListener("click", () => {
+            document.querySelectorAll(".size-preset").forEach((b) => {
+                b.classList.remove("btn-primary", "active");
+                b.classList.add("btn-outline-primary");
+            });
+            btn.classList.remove("btn-outline-primary");
+            btn.classList.add("btn-primary", "active");
+
+            const p = PRESETS[btn.dataset.preset];
+            sizeRange.value = p.qr;
+            applyCardCss(p.qr, p);
+            renderAllQr(p.qr);
+        });
+    });
+
+    // Event Slider Custom dengan debounce agar tetap ringan untuk ratusan barang
+    let resizeTimer = null;
+    sizeRange.addEventListener("input", () => {
+        const val = parseInt(sizeRange.value, 10);
+        sizeLabel.textContent = val + " px";
+        clearTimeout(resizeTimer);
+        resizeTimer = setTimeout(() => {
+            applyCardCss(val, null);
+            renderAllQr(val);
+        }, 120);
+    });
+
+    // Mode Ringkas
+    chkCompact.addEventListener("change", () => {
+        qrGrid.classList.toggle("compact-mode", chkCompact.checked);
+    });
+
+    // Pencarian & Filter Centang
+    quickSearch.addEventListener("input", applyVisibilityFilters);
+    chkOnlySelected.addEventListener("change", applyVisibilityFilters);
+
+    cards.forEach((card) => {
+        card.querySelector(".qr-check").addEventListener("change", updateSelectionState);
+    });
+
+    document.getElementById("btnCheckVisible").addEventListener("click", () => {
+        cards.forEach((card) => {
+            if (card.style.display !== "none") {
+                card.querySelector(".qr-check").checked = true;
+            }
+        });
+        updateSelectionState();
+    });
+
+    document.getElementById("btnUncheckAll").addEventListener("click", () => {
+        cards.forEach((card) => {
+            card.querySelector(".qr-check").checked = false;
+        });
+        updateSelectionState();
+    });
+
+    // Render awal (Medium 105px)
+    applyCardCss(105, PRESETS.medium);
+    renderAllQr(105);
+    updateSelectionState();
+</script>
+{% endblock %}

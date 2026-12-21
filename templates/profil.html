@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% block title %}Profil & Ubah Password - NetLab TKJ{% endblock %}
+{% block content %}
+<div class="row justify-content-center">
+    <div class="col-md-6">
+        <div class="card border-0 shadow-sm">
+            <div class="card-header bg-white py-3">
+                <h5 class="fw-bold mb-0"><i class="bi bi-person-gear me-2 text-primary"></i>Profil Saya</h5>
+            </div>
+            <div class="card-body small">
+                <div class="bg-light p-3 rounded mb-3">
+                    <div><strong>Nama:</strong> {{ session.get('nama_lengkap') }}</div>
+                    <div><strong>ID Login:</strong> <code>{{ session.get('username') }}</code></div>
+                    <div><strong>Role Aktif:</strong> <span class="badge bg-primary text-uppercase">{{ session.get('role') }}</span></div>
+                </div>
+                <h6 class="fw-bold mb-2">Ganti Password</h6>
+                <form method="POST" action="{{ url_for('profil') }}">
+                    <div class="mb-2">
+                        <label class="form-label">Password Lama</label>
+                        <input type="password" name="password_lama" class="form-control form-control-sm" required>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">Password Baru (min. 4 karakter)</label>
+                        <input type="password" name="password_baru" class="form-control form-control-sm" minlength="4" required>
+                    </div>
+                    <button type="submit" class="btn btn-primary btn-sm">Simpan Password Baru</button>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

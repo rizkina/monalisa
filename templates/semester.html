@@ -1,0 +1,84 @@
+{% extends "base.html" %}
+{% block title %}Semester & Tahun Ajaran - NetLab TKJ{% endblock %}
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+    <div>
+        <h3 class="fw-bold mb-0"><i class="bi bi-calendar3 me-2 text-primary"></i>Pengaturan Semester & Tahun Ajaran</h3>
+        <small class="text-muted">Sinkronkan langsung dari referensi Dapodik atau tambah manual.</small>
+    </div>
+    <form method="POST" action="{{ url_for('semester_sync_dapodik') }}">
+        <button type="submit" class="btn btn-success btn-sm">
+            <i class="bi bi-cloud-download me-1"></i>Ambil Referensi Semester dari Dapodik
+        </button>
+    </form>
+</div>
+
+<div class="row g-4">
+    <div class="col-lg-4">
+        <div class="card border-0 shadow-sm">
+            <div class="card-header bg-white py-3">
+                <h6 class="fw-bold mb-0">Tambah Semester Manual (Cadangan)</h6>
+            </div>
+            <div class="card-body small">
+                <form method="POST" action="{{ url_for('semester_tambah') }}">
+                    <div class="mb-2">
+                        <label class="form-label fw-semibold">Tahun Awal Ajaran *</label>
+                        <input type="number" name="tahun_awal" class="form-control form-control-sm" value="2026" min="2020" max="2040" required>
+                        <div class="form-text">Contoh: isi <code>2026</code> untuk Tahun Ajaran <strong>2026/2027</strong>.</div>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label fw-semibold">Semester *</label>
+                        <select name="sem_num" class="form-select form-select-sm">
+                            <option value="1">Semester Ganjil (1)</option>
+                            <option value="2">Semester Genap (2)</option>
+                        </select>
+                    </div>
+                    <button type="submit" class="btn btn-primary btn-sm w-100">Tambah Manual</button>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-lg-8">
+        <div class="card border-0 shadow-sm">
+            <div class="table-responsive">
+                <table class="table table-hover align-middle mb-0 small">
+                    <thead class="table-light">
+                        <tr><th>Kode</th><th>Tahun Ajaran</th><th>Semester</th><th>Sumber</th><th>Status</th><th class="text-end">Aksi</th></tr>
+                    </thead>
+                    <tbody>
+                        {% for s in semesters %}
+                        <tr>
+                            <td><code>{{ s.kode }}</code></td>
+                            <td class="fw-semibold">{{ s.tahun_ajaran }}</td>
+                            <td>{{ s.nama_semester }}</td>
+                            <td>
+                                <span class="badge {% if s.sumber == 'Dapodik' %}bg-info text-dark{% else %}bg-light text-dark border{% endif %}">
+                                    {{ s.sumber or 'Manual' }}
+                                </span>
+                            </td>
+                            <td>
+                                {% if s.is_active %}
+                                    <span class="badge bg-success">Aktif Digunakan</span>
+                                {% else %}
+                                    <span class="badge bg-secondary">Arsip</span>
+                                {% endif %}
+                            </td>
+                            <td class="text-end">
+                                {% if not s.is_active %}
+                                <form method="POST" action="{{ url_for('semester_aktifkan', sem_id=s.id) }}">
+                                    <button type="submit" class="btn btn-outline-success btn-sm">Aktifkan</button>
+                                </form>
+                                {% else %}
+                                <span class="text-muted">Sedang Aktif</span>
+                                {% endif %}
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

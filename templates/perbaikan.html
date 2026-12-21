@@ -1,0 +1,180 @@
+{% extends "base.html" %}
+{% block title %}Log Perbaikan Lab - NetLab TKJ{% endblock %}
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+    <div>
+        <h3 class="fw-bold mb-0"><i class="bi bi-tools me-2 text-danger"></i>Log Troubleshooting & Perbaikan Alat</h3>
+        <small class="text-muted">Mencatat kerusakan, penanganan teknisi, dan mengembalikan status alat menjadi Tersedia.</small>
+    </div>
+</div>
+
+<div class="row g-4">
+    <!-- Form Lapor Kerusakan -->
+    <div class="col-lg-4">
+        <div class="card border-0 shadow-sm">
+            <div class="card-header bg-white py-3">
+                <h6 class="fw-bold mb-0"><i class="bi bi-exclamation-triangle me-1 text-danger"></i>Lapor Kerusakan Alat</h6>
+            </div>
+            <div class="card-body small">
+                <form method="POST" action="{{ url_for('perbaikan_lapor') }}">
+                    <div class="mb-3">
+                        <label class="form-label fw-semibold">Pilih Barang Lab *</label>
+                        <select name="barang_id" class="form-select form-select-sm" required>
+                            {% for b in barang_dilaporkan %}
+                            <option value="{{ b.id }}">{{ b.kode_aset }} — {{ b.nama_barang }}</option>
+                            {% else %}
+                            <option value="" disabled>Tidak ada barang berstatus Tersedia</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label fw-semibold">Pelapor *</label>
+                        <input type="text" name="pelapor" class="form-control form-control-sm"
+                               value="{{ session.get('nama_lengkap', '') }}" required maxlength="150">
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label fw-semibold">Keluhan / Gejala Kerusakan *</label>
+                        <textarea name="keluhan" class="form-control form-control-sm" rows="3"
+                                  placeholder="Contoh: Port Ether2 MikroTik tidak terdeteksi / PC tidak mau POST..." required></textarea>
+                    </div>
+                    <button type="submit" class="btn btn-danger btn-sm w-100" {% if not barang_dilaporkan %}disabled{% endif %}>
+                        <i class="bi bi-send me-1"></i>Kirim Laporan Kerusakan
+                    </button>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- Tabel Log Perbaikan -->
+    <div class="col-lg-8">
+        <ul class="nav nav-tabs mb-3">
+            <li class="nav-item">
+                <a class="nav-link {% if tab == 'aktif' %}active fw-bold{% endif %}" href="{{ url_for('perbaikan_list', tab='aktif') }}">
+                    Antri / Proses <span class="badge bg-danger">{{ aktif_count }}</span>
+                </a>
+            </li>
+            <li class="nav-item">
+                <a class="nav-link {% if tab == 'selesai' %}active fw-bold{% endif %}" href="{{ url_for('perbaikan_list', tab='selesai') }}">
+                    Riwayat Selesai <span class="badge bg-success">{{ selesai_count }}</span>
+                </a>
+            </li>
+        </ul>
+
+        <div class="card border-0 shadow-sm">
+            <div class="table-responsive">
+                <table class="table table-hover align-middle mb-0 small">
+                    <thead class="table-light">
+                        <tr>
+                            <th>Barang</th>
+                            <th>Keluhan & Pelapor</th>
+                            <th>Teknisi & Tindakan</th>
+                            <th>Status</th>
+                            <th class="text-end">Aksi</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for t in logs %}
+                        <tr>
+                            <td>
+                                <code>{{ t.barang.kode_aset }}</code>
+                                <div class="fw-semibold">{{ t.barang.nama_barang }}</div>
+                            </td>
+                            <td>
+                                <div>{{ t.keluhan }}</div>
+                                <div class="text-muted">Pelapor: {{ t.pelapor }} ({{ t.tanggal_lapor.strftime('%d/%m/%Y') }})</div>
+                            </td>
+                            <td>
+                                <div><strong>{{ t.teknisi or '-' }}</strong></div>
+                                <div class="text-muted">{{ t.tindakan or 'Belum ada tindakan' }}</div>
+                            </td>
+                            <td>
+                                <span class="badge {% if t.status_perbaikan == 'Selesai' %}bg-success{% elif t.status_perbaikan == 'Proses' %}bg-warning text-dark{% else %}bg-danger{% endif %}">
+                                    {{ t.status_perbaikan }}
+                                </span>
+                            </td>
+                            <td class="text-end">
+                                <button type="button"
+                                        class="btn btn-outline-primary btn-sm btn-update-tiket"
+                                        data-action="{{ url_for('perbaikan_update', perbaikan_id=t.id) }}"
+                                        data-barang="{{ t.barang.kode_aset }} - {{ t.barang.nama_barang }}"
+                                        data-status="{{ t.status_perbaikan }}"
+                                        data-teknisi="{{ t.teknisi or session.get('nama_lengkap', '') }}"
+                                        data-tindakan="{{ t.tindakan or '' }}"
+                                        data-bs-toggle="modal"
+                                        data-bs-target="#modalUpdateTiket">
+                                    <i class="bi bi-wrench me-1"></i>Update
+                                </button>
+                            </td>
+                        </tr>
+                        {% else %}
+                        <tr>
+                            <td colspan="5" class="text-center text-muted py-4">Tidak ada log perbaikan pada tab ini.</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Modal Update Perbaikan -->
+<div class="modal fade" id="modalUpdateTiket" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog">
+        <form method="POST" action="" id="formUpdateTiket" class="modal-content bg-white">
+            <div class="modal-header">
+                <h6 class="modal-title fw-bold">Update Penanganan Perbaikan</h6>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body small">
+                <div class="alert alert-light border py-2 mb-2" id="tiketBarangLabel"></div>
+                <div class="row g-2 mb-2">
+                    <div class="col-6">
+                        <label class="form-label fw-semibold">Status Penanganan</label>
+                        <select name="status_perbaikan" id="tiketStatus" class="form-select form-select-sm">
+                            <option value="Antri">Antri</option>
+                            <option value="Proses">Sedang Dikerjakan</option>
+                            <option value="Selesai">Selesai Diperbaiki</option>
+                        </select>
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label fw-semibold">Nama Teknisi / Guru</label>
+                        <input type="text" name="teknisi" id="tiketTeknisi" class="form-control form-control-sm" required>
+                    </div>
+                </div>
+                <div class="mb-2">
+                    <label class="form-label fw-semibold">Tindakan Perbaikan</label>
+                    <textarea name="tindakan" id="tiketTindakan" class="form-control form-control-sm" rows="3"
+                              placeholder="Contoh: Ganti PSU baru, bersihkan RAM, reset RouterOS..."></textarea>
+                </div>
+                <div class="mb-2" id="boxKondisiAkhir">
+                    <label class="form-label fw-semibold">Kondisi Setelah Selesai</label>
+                    <select name="kondisi_akhir" class="form-select form-select-sm">
+                        <option value="Baik">Baik (Alat Kembali Tersedia)</option>
+                        <option value="Rusak Ringan">Rusak Ringan (Tetap Bisa Dipakai)</option>
+                        <option value="Rusak Berat">Rusak Berat / Afkir</option>
+                    </select>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-light btn-sm" data-bs-dismiss="modal">Batal</button>
+                <button type="submit" class="btn btn-primary btn-sm">Simpan Update</button>
+            </div>
+        </form>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+    document.querySelectorAll(".btn-update-tiket").forEach((btn) => {
+        btn.addEventListener("click", () => {
+            document.getElementById("formUpdateTiket").action = btn.dataset.action;
+            document.getElementById("tiketBarangLabel").textContent = btn.dataset.barang;
+            document.getElementById("tiketStatus").value = btn.dataset.status;
+            document.getElementById("tiketTeknisi").value = btn.dataset.teknisi;
+            document.getElementById("tiketTindakan").value = btn.dataset.tindakan;
+        });
+    });
+</script>
+{% endblock %}

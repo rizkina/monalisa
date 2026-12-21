@@ -1,0 +1,99 @@
+{% extends "base.html" %}
+{% block title %}Pinjaman Saya - NetLab TKJ{% endblock %}
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-3">
+    <h3 class="fw-bold mb-0"><i class="bi bi-bag-check me-2 text-primary"></i>Pinjaman Saya</h3>
+    <a href="{{ url_for('scan_qr') }}" class="btn btn-primary btn-sm">
+        <i class="bi bi-qr-code-scan me-1"></i>Scan QR Pinjam Lagi
+    </a>
+</div>
+
+<div class="card border-0 shadow-sm mb-4">
+    <div class="card-header bg-white py-2">
+        <h6 class="fw-bold mb-0 small">Sedang Saya Pinjam ({{ aktif_list|length }})</h6>
+    </div>
+    <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0 small">
+            <thead class="table-light">
+                <tr><th>Kode & Barang</th><th>Keperluan</th><th>Waktu Pinjam</th><th class="text-end">Kendala?</th></tr>
+            </thead>
+            <tbody>
+                {% for p in aktif_list %}
+                <tr>
+                    <td><code>{{ p.barang.kode_aset }}</code><div class="fw-semibold">{{ p.barang.nama_barang }}</div></td>
+                    <td>{{ p.keperluan }}</td>
+                    <td class="text-muted">{{ p.tanggal_pinjam.strftime('%d/%m/%Y %H:%M') }}</td>
+                    <td class="text-end">
+                        <button type="button" class="btn btn-outline-danger btn-sm btn-lapor-mandiri"
+                                data-id="{{ p.barang.id }}"
+                                data-label="{{ p.barang.kode_aset }} - {{ p.barang.nama_barang }}"
+                                data-bs-toggle="modal" data-bs-target="#modalLaporMandiri">
+                            Lapor Rusak
+                        </button>
+                    </td>
+                </tr>
+                {% else %}
+                <tr><td colspan="4" class="text-center text-muted py-3">Anda tidak memiliki pinjaman aktif saat ini.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<div class="card border-0 shadow-sm">
+    <div class="card-header bg-white py-2">
+        <h6 class="fw-bold mb-0 small">Riwayat Pengembalian Saya</h6>
+    </div>
+    <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0 small">
+            <thead class="table-light">
+                <tr><th>Kode & Barang</th><th>Keperluan</th><th>Tgl Pinjam</th><th>Tgl Kembali</th><th>Kondisi</th></tr>
+            </thead>
+            <tbody>
+                {% for p in riwayat_list %}
+                <tr>
+                    <td><code>{{ p.barang.kode_aset }}</code> {{ p.barang.nama_barang }}</td>
+                    <td>{{ p.keperluan }}</td>
+                    <td>{{ p.tanggal_pinjam.strftime('%d/%m/%Y') }}</td>
+                    <td>{{ p.tanggal_kembali.strftime('%d/%m/%Y') if p.tanggal_kembali else '-' }}</td>
+                    <td><span class="badge bg-secondary">{{ p.kondisi_kembali }}</span></td>
+                </tr>
+                {% else %}
+                <tr><td colspan="5" class="text-center text-muted py-3">Belum ada riwayat peminjaman.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<div class="modal fade" id="modalLaporMandiri" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-sm">
+        <form method="POST" action="{{ url_for('lapor_rusak_mandiri') }}" class="modal-content bg-white">
+            <div class="modal-header">
+                <h6 class="modal-title fw-bold">Lapor Kendala Alat</h6>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body small">
+                <input type="hidden" name="barang_id" id="laporBarangId">
+                <div class="alert alert-light border py-2 mb-2" id="laporBarangLabel"></div>
+                <label class="form-label">Jelaskan Kerusakan / Kendala *</label>
+                <textarea name="keluhan" class="form-control form-control-sm" rows="3" required></textarea>
+            </div>
+            <div class="modal-footer">
+                <button type="submit" class="btn btn-danger btn-sm">Kirim Laporan</button>
+            </div>
+        </form>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+    document.querySelectorAll(".btn-lapor-mandiri").forEach((btn) => {
+        btn.addEventListener("click", () => {
+            document.getElementById("laporBarangId").value = btn.dataset.id;
+            document.getElementById("laporBarangLabel").textContent = btn.dataset.label;
+        });
+    });
+</script>
+{% endblock %}

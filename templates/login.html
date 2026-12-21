@@ -1,0 +1,89 @@
+{% extends "base.html" %}
+{% block title %}Login - NetLab TKJ{% endblock %}
+{% block content %}
+<div class="row justify-content-center align-items-center" style="min-height: 78vh;">
+    <div class="col-md-6 col-lg-5">
+        <div class="card shadow border-0">
+            <div class="card-body p-4">
+                <div class="text-center mb-3">
+                    <i class="bi bi-hdd-network fs-1 text-primary"></i>
+                    <h4 class="fw-bold mt-2 mb-0">NetLab TKJ</h4>
+                    <p class="text-muted small">Sistem Inventaris & Peminjaman Lab</p>
+                </div>
+
+                <ul class="nav nav-pills nav-fill mb-3 small" id="loginTabs" role="tablist">
+                    <li class="nav-item">
+                        <button class="nav-link active" data-type="staf" type="button">Guru / Admin</button>
+                    </li>
+                    <li class="nav-item">
+                        <button class="nav-link" data-type="siswa" type="button">Siswa (NISN)</button>
+                    </li>
+                    <li class="nav-item">
+                        <button class="nav-link" data-type="tamu" type="button">Tamu Luar</button>
+                    </li>
+                </ul>
+
+                <form method="POST" action="{{ url_for('login') }}">
+                    <input type="hidden" name="login_type" id="loginTypeInput" value="staf">
+                    <div class="mb-3">
+                        <label class="form-label small fw-semibold" id="labelId">Username / NIP / NUPTK</label>
+                        <input type="text" name="identifier" id="inputId" class="form-control" placeholder="Masukkan Username atau NIP/NUPTK" required autofocus>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label small fw-semibold">Password</label>
+                        <input type="password" name="password" class="form-control" placeholder="••••••••" required>
+                        <div class="form-text" id="loginHint">Guru/Siswa login pertama: password awal sama dengan NIP/NUPTK/NISN Anda.</div>
+                    </div>
+                    <button type="submit" class="btn btn-primary w-100">
+                        <i class="bi bi-box-arrow-in-right me-1"></i>Masuk
+                    </button>
+                </form>
+
+                <div class="text-center mt-3">
+                    <!-- <small class="text-muted">Admin default: <code>admin</code> / <code>admin123</code></small> -->
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+    const tabs = document.querySelectorAll("#loginTabs button");
+    const loginTypeInput = document.getElementById("loginTypeInput");
+    const labelId = document.getElementById("labelId");
+    const inputId = document.getElementById("inputId");
+    const loginHint = document.getElementById("loginHint");
+
+    const configMap = {
+        staf: {
+            label: "Username / NIP / NUPTK",
+            placeholder: "Masukkan Username admin atau NIP/NUPTK guru",
+            hint: "Guru login pertama: password awal sama dengan NIP atau NUPTK."
+        },
+        siswa: {
+            label: "NISN Siswa",
+            placeholder: "Contoh: 0090000001",
+            hint: "Siswa login pertama: password awal sama dengan NISN Anda."
+        },
+        tamu: {
+            label: "Kode Login Tamu",
+            placeholder: "Contoh: tamu-lsp01",
+            hint: "Gunakan kode & password yang diberikan oleh Admin/Teknisi Lab."
+        }
+    };
+
+    tabs.forEach((btn) => {
+        btn.addEventListener("click", () => {
+            tabs.forEach((b) => b.classList.remove("active"));
+            btn.classList.add("active");
+            const t = btn.dataset.type;
+            loginTypeInput.value = t;
+            labelId.textContent = configMap[t].label;
+            inputId.placeholder = configMap[t].placeholder;
+            loginHint.textContent = configMap[t].hint;
+        });
+    });
+</script>
+{% endblock %}

@@ -1,0 +1,397 @@
+{% extends "base.html" %}
+{% block title %}Inventaris Barang Lab - NetLab TKJ{% endblock %}
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+    <div>
+        <h3 class="fw-bold mb-0"><i class="bi bi-pc-display me-2 text-primary"></i>Inventaris Barang Lab TKJ</h3>
+        <small class="text-muted">Total tercatat: <strong>{{ items|length }}</strong> unit</small>
+    </div>
+    <div class="d-flex flex-wrap gap-2">
+        <a href="{{ url_for('kategori_list') }}" class="btn btn-outline-primary btn-sm">
+            <i class="bi bi-tags me-1"></i>Kelola Kategori
+        </a>
+        <a href="{{ url_for('barang_cetak_qr') }}" class="btn btn-outline-dark btn-sm">
+            <i class="bi bi-qr-code me-1"></i>Cetak QR
+        </a>
+        <button class="btn btn-primary btn-sm" data-bs-toggle="modal" data-bs-target="#modalTambah">
+            <i class="bi bi-plus-lg me-1"></i>Tambah Satuan
+        </button>
+        <button class="btn btn-success btn-sm" data-bs-toggle="modal" data-bs-target="#modalBatch">
+            <i class="bi bi-layers me-1"></i>Batch Generator (Massal)
+        </button>
+        <button class="btn btn-outline-secondary btn-sm" data-bs-toggle="modal" data-bs-target="#modalCsv">
+            <i class="bi bi-file-earmark-spreadsheet me-1"></i>Import CSV Excel
+        </button>
+    </div>
+</div>
+
+<!-- Filter Pencarian -->
+<div class="card border-0 shadow-sm mb-3">
+    <div class="card-body py-2">
+        <form method="GET" action="{{ url_for('barang_list') }}" class="row g-2 align-items-center">
+            <div class="col-md-5">
+                <input type="text" name="q" value="{{ q }}" class="form-control form-control-sm" placeholder="Cari kode aset, nama barang, merk, atau lokasi...">
+            </div>
+            <div class="col-md-3">
+                <select name="kategori" class="form-select form-select-sm">
+                    <option value="">Semua Kategori</option>
+                    {% for kat in kategori_list %}
+                    <option value="{{ kat }}" {% if kategori_filter == kat %}selected{% endif %}>{{ kat }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="col-md-2">
+                <select name="status" class="form-select form-select-sm">
+                    <option value="">Semua Status</option>
+                    <option value="Tersedia" {% if status_filter == 'Tersedia' %}selected{% endif %}>Tersedia</option>
+                    <option value="Dipinjam" {% if status_filter == 'Dipinjam' %}selected{% endif %}>Dipinjam</option>
+                    <option value="Perbaikan" {% if status_filter == 'Perbaikan' %}selected{% endif %}>Perbaikan</option>
+                </select>
+            </div>
+            <div class="col-md-2 d-flex gap-1">
+                <button type="submit" class="btn btn-primary btn-sm w-100"><i class="bi bi-search"></i> Filter</button>
+                <a href="{{ url_for('barang_list') }}" class="btn btn-outline-secondary btn-sm">Reset</a>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- Tabel Daftar Barang -->
+<div class="card border-0 shadow-sm">
+    <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0 small">
+            <thead class="table-light">
+                <tr>
+                    <th>Kode Aset</th>
+                    <th>Nama Barang & Merk</th>
+                    <th>Kategori</th>
+                    <th>Lokasi</th>
+                    <th>Kondisi</th>
+                    <th>Status</th>
+                    <th class="text-end">Aksi</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for b in items %}
+                <tr>
+                    <td><code class="fw-bold">{{ b.kode_aset }}</code></td>
+                    <td>
+                        <div class="fw-semibold">{{ b.nama_barang }}</div>
+                        {% if b.merk_tipe %}<div class="text-muted">{{ b.merk_tipe }}</div>{% endif %}
+                    </td>
+                    <td>{{ b.kategori }}</td>
+                    <td>{{ b.lokasi_ruang or '-' }}</td>
+                    <td>
+                        <span class="badge {% if b.kondisi == 'Baik' %}bg-success{% elif b.kondisi == 'Rusak Ringan' %}bg-warning text-dark{% else %}bg-danger{% endif %}">
+                            {{ b.kondisi }}
+                        </span>
+                    </td>
+                    <td>
+                        <span class="badge {% if b.status == 'Tersedia' %}bg-info text-dark{% elif b.status == 'Dipinjam' %}bg-primary{% else %}bg-secondary{% endif %}">
+                            {{ b.status }}
+                        </span>
+                    </td>
+                    <td class="text-end">
+                        <button type="button"
+                                class="btn btn-outline-primary btn-sm btn-edit-barang"
+                                data-action="{{ url_for('barang_edit', barang_id=b.id) }}"
+                                data-kode="{{ b.kode_aset }}"
+                                data-nama="{{ b.nama_barang }}"
+                                data-kategori="{{ b.kategori }}"
+                                data-merk="{{ b.merk_tipe or '' }}"
+                                data-lokasi="{{ b.lokasi_ruang or '' }}"
+                                data-kondisi="{{ b.kondisi }}"
+                                data-status="{{ b.status }}"
+                                data-spesifikasi="{{ b.spesifikasi or '' }}"
+                                data-bs-toggle="modal"
+                                data-bs-target="#modalEdit"
+                                title="Edit">
+                            <i class="bi bi-pencil"></i>
+                        </button>
+                        <form method="POST" action="{{ url_for('barang_hapus', barang_id=b.id) }}" class="d-inline"
+                              onsubmit="return confirm('Hapus barang {{ b.kode_aset }}?');">
+                            <button type="submit" class="btn btn-outline-danger btn-sm" title="Hapus">
+                                <i class="bi bi-trash"></i>
+                            </button>
+                        </form>
+                    </td>
+                </tr>
+                {% else %}
+                <tr>
+                    <td colspan="7" class="text-center text-muted py-5">
+                        Belum ada data barang. Gunakan tombol <strong>Batch Generator</strong> atau <strong>Import CSV Excel</strong> di kanan atas untuk mengisi cepat!
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<!-- Modal Edit Tunggal -->
+<div class="modal fade" id="modalEdit" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog">
+        <form method="POST" action="" id="formEditBarang" class="modal-content bg-white">
+            <div class="modal-header">
+                <h6 class="modal-title fw-bold">Edit Barang: <code id="editKodeLabel"></code></h6>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body small">
+                <div class="mb-2">
+                    <label class="form-label">Nama Barang</label>
+                    <input type="text" name="nama_barang" id="editNama" class="form-control form-control-sm" required>
+                </div>
+                <div class="row g-2 mb-2">
+                    <div class="col-6">
+                        <label class="form-label">Kategori</label>
+                        <select name="kategori" id="editKategori" class="form-select form-select-sm">
+                            {% for kat in kategori_list %}
+                            <option value="{{ kat }}">{{ kat }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label">Lokasi Ruang</label>
+                        <input type="text" name="lokasi_ruang" id="editLokasi" class="form-control form-control-sm">
+                    </div>
+                </div>
+                <div class="mb-2">
+                    <label class="form-label">Merk / Tipe</label>
+                    <input type="text" name="merk_tipe" id="editMerk" class="form-control form-control-sm">
+                </div>
+                <div class="row g-2 mb-2">
+                    <div class="col-6">
+                        <label class="form-label">Kondisi</label>
+                        <select name="kondisi" id="editKondisi" class="form-select form-select-sm">
+                            <option value="Baik">Baik</option>
+                            <option value="Rusak Ringan">Rusak Ringan</option>
+                            <option value="Rusak Berat">Rusak Berat</option>
+                        </select>
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label">Status</label>
+                        <select name="status" id="editStatus" class="form-select form-select-sm">
+                            <option value="Tersedia">Tersedia</option>
+                            <option value="Perbaikan">Perbaikan</option>
+                            <option value="Dipinjam" id="optDipinjam" hidden>Dipinjam</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="mb-2">
+                    <label class="form-label">Spesifikasi</label>
+                    <textarea name="spesifikasi" id="editSpesifikasi" class="form-control form-control-sm" rows="2"></textarea>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-light btn-sm" data-bs-dismiss="modal">Batal</button>
+                <button type="submit" class="btn btn-primary btn-sm">Simpan Perubahan</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- Modal 1: Tambah Satuan -->
+<div class="modal fade" id="modalTambah" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog">
+        <form method="POST" action="{{ url_for('barang_tambah') }}" class="modal-content bg-white">
+            <div class="modal-header">
+                <h6 class="modal-title fw-bold">Tambah Barang Satuan</h6>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body small">
+                <div class="row g-2 mb-2">
+                    <div class="col-5">
+                        <label class="form-label">Kode Aset *</label>
+                        <input type="text" name="kode_aset" class="form-control form-control-sm" placeholder="TKJ-SRV-01" required>
+                    </div>
+                    <div class="col-7">
+                        <label class="form-label">Nama Barang *</label>
+                        <input type="text" name="nama_barang" class="form-control form-control-sm" placeholder="Server Lab Utama" required>
+                    </div>
+                </div>
+                <div class="row g-2 mb-2">
+                    <div class="col-6">
+                        <label class="form-label">Kategori</label>
+                        <select name="kategori" class="form-select form-select-sm">
+                            {% for kat in kategori_list %}<option value="{{ kat }}">{{ kat }}</option>{% endfor %}
+                        </select>
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label">Lokasi Ruang</label>
+                        <input type="text" name="lokasi_ruang" class="form-control form-control-sm" value="Lab TKJ 1">
+                    </div>
+                </div>
+                <div class="row g-2 mb-2">
+                    <div class="col-7">
+                        <label class="form-label">Merk / Tipe</label>
+                        <input type="text" name="merk_tipe" class="form-control form-control-sm" placeholder="Dell PowerEdge T150">
+                    </div>
+                    <div class="col-5">
+                        <label class="form-label">Kondisi</label>
+                        <select name="kondisi" class="form-select form-select-sm">
+                            <option value="Baik">Baik</option>
+                            <option value="Rusak Ringan">Rusak Ringan</option>
+                            <option value="Rusak Berat">Rusak Berat</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="mb-2">
+                    <label class="form-label">Spesifikasi</label>
+                    <textarea name="spesifikasi" class="form-control form-control-sm" rows="2" placeholder="RAM 32GB, SSD 1TB..."></textarea>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="submit" class="btn btn-primary btn-sm">Simpan Barang</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- Modal 2: Batch Generator (Input Massal) -->
+<div class="modal fade" id="modalBatch" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog">
+        <form method="POST" action="{{ url_for('barang_batch') }}" class="modal-content bg-white">
+            <div class="modal-header bg-success text-white">
+                <h6 class="modal-title fw-bold"><i class="bi bi-layers me-1"></i>Batch Generator (Buat Banyak Unit Sekaligus)</h6>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body small">
+                <div class="alert alert-light border mb-2 py-2" id="batchPreview">
+                    Preview kode: <code>TKJ-PC-01</code> s.d. <code>TKJ-PC-20</code>
+                </div>
+                <div class="row g-2 mb-2">
+                    <div class="col-4">
+                        <label class="form-label">Prefix Kode *</label>
+                        <input type="text" name="prefix" id="bPrefix" class="form-control form-control-sm" value="TKJ-PC-" required>
+                    </div>
+                    <div class="col-3">
+                        <label class="form-label">No. Awal</label>
+                        <input type="number" name="nomor_awal" id="bStart" class="form-control form-control-sm" value="1" min="1" required>
+                    </div>
+                    <div class="col-3">
+                        <label class="form-label">Jumlah Unit</label>
+                        <input type="number" name="jumlah" id="bCount" class="form-control form-control-sm" value="20" min="1" max="500" required>
+                    </div>
+                    <div class="col-2">
+                        <label class="form-label">Digit</label>
+                        <input type="number" name="panjang_digit" id="bDigits" class="form-control form-control-sm" value="2" min="1" max="4" required>
+                    </div>
+                </div>
+                <div class="mb-2">
+                    <label class="form-label">Nama Barang Dasar *</label>
+                    <input type="text" name="nama_barang" class="form-control form-control-sm" placeholder="PC Praktik Siswa" required>
+                </div>
+                <div class="row g-2 mb-2">
+                    <div class="col-6">
+                        <label class="form-label">Kategori</label>
+                        <select name="kategori" class="form-select form-select-sm">
+                            {% for kat in kategori_list %}<option value="{{ kat }}">{{ kat }}</option>{% endfor %}
+                        </select>
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label">Lokasi Ruang</label>
+                        <input type="text" name="lokasi_ruang" class="form-control form-control-sm" value="Lab TKJ 1">
+                    </div>
+                </div>
+                <div class="row g-2 mb-2">
+                    <div class="col-7">
+                        <label class="form-label">Merk / Tipe</label>
+                        <input type="text" name="merk_tipe" class="form-control form-control-sm" placeholder="MikroTik RB941 / PC Core i5">
+                    </div>
+                    <div class="col-5">
+                        <label class="form-label">Kondisi Awal</label>
+                        <select name="kondisi" class="form-select form-select-sm">
+                            <option value="Baik">Baik</option>
+                            <option value="Rusak Ringan">Rusak Ringan</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="mb-2">
+                    <label class="form-label">Spesifikasi Umum</label>
+                    <textarea name="spesifikasi" class="form-control form-control-sm" rows="2"></textarea>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="submit" class="btn btn-success btn-sm">Generate Barang Sekarang</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- Modal 3: Import CSV -->
+<div class="modal fade" id="modalCsv" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog">
+        <form method="POST" action="{{ url_for('barang_import_csv') }}" enctype="multipart/form-data" class="modal-content bg-white">
+            <div class="modal-header">
+                <h6 class="modal-title fw-bold"><i class="bi bi-file-earmark-spreadsheet me-1"></i>Import Barang dari CSV / Excel</h6>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body small">
+                <p class="text-muted">
+                    Unduh template CSV di bawah, isi data barang di Excel (bisa <em>copy-paste</em> dari daftar inventaris KIB sekolah), lalu unggah kembali ke sini.
+                </p>
+                <div class="mb-3">
+                    <a href="{{ url_for('barang_template_csv') }}" class="btn btn-outline-primary btn-sm">
+                        <i class="bi bi-download me-1"></i>Download Template CSV
+                    </a>
+                </div>
+                <div class="mb-2">
+                    <label class="form-label fw-semibold">Pilih File CSV (.csv)</label>
+                    <input type="file" name="csv_file" accept=".csv" class="form-control form-control-sm" required>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="submit" class="btn btn-primary btn-sm">Upload & Import</button>
+            </div>
+        </form>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+    function updateBatchPreview() {
+        const prefix = (document.getElementById("bPrefix").value || "ASET-").toUpperCase();
+        const start = parseInt(document.getElementById("bStart").value || "1", 10);
+        const count = parseInt(document.getElementById("bCount").value || "1", 10);
+        const digits = parseInt(document.getElementById("bDigits").value || "2", 10);
+
+        const pad = (n) => String(n).padStart(digits, "0");
+        const firstCode = prefix + pad(start);
+        const lastCode = prefix + pad(start + Math.max(count - 1, 0));
+
+        document.getElementById("batchPreview").innerHTML =
+            `Preview hasil (${count} unit): <code>${firstCode}</code> s.d. <code>${lastCode}</code>`;
+    }
+
+    ["bPrefix", "bStart", "bCount", "bDigits"].forEach((id) => {
+        document.getElementById(id).addEventListener("input", updateBatchPreview);
+    });
+    updateBatchPreview();
+
+    document.querySelectorAll(".btn-edit-barang").forEach((btn) => {
+        btn.addEventListener("click", () => {
+            document.getElementById("formEditBarang").action = btn.dataset.action;
+            document.getElementById("editKodeLabel").textContent = btn.dataset.kode;
+            document.getElementById("editNama").value = btn.dataset.nama;
+            document.getElementById("editKategori").value = btn.dataset.kategori;
+            document.getElementById("editMerk").value = btn.dataset.merk;
+            document.getElementById("editLokasi").value = btn.dataset.lokasi;
+            document.getElementById("editKondisi").value = btn.dataset.kondisi;
+            document.getElementById("editSpesifikasi").value = btn.dataset.spesifikasi;
+
+            const statusSelect = document.getElementById("editStatus");
+            const optDipinjam = document.getElementById("optDipinjam");
+            if (btn.dataset.status === "Dipinjam") {
+                optDipinjam.hidden = false;
+                statusSelect.value = "Dipinjam";
+                statusSelect.disabled = true;
+            } else {
+                optDipinjam.hidden = true;
+                statusSelect.disabled = false;
+                statusSelect.value = btn.dataset.status;
+            }
+        });
+    });
+</script>
+{% endblock %}

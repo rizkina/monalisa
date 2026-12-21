@@ -1,0 +1,192 @@
+{% extends "base.html" %}
+{% block title %}Hak Akses & Tamu - NetLab TKJ{% endblock %}
+{% block content %}
+<h3 class="fw-bold mb-3"><i class="bi bi-shield-lock me-2 text-primary"></i>Delegasi Role & Akun Tamu Luar</h3>
+
+<div class="row g-4">
+    <!-- Kolom Kiri: Delegasi Role Massal GTK -->
+    <div class="col-lg-7">
+        <div class="card border-0 shadow-sm">
+            <div class="card-header bg-white py-3 d-flex flex-wrap justify-content-between align-items-center gap-2">
+                <h6 class="fw-bold mb-0">Delegasi Role Massal GTK ({{ gtk_list|length }} Aktif)</h6>
+                <input type="text" id="filterGtkTable" class="form-control form-control-sm" style="max-width: 240px;"
+                       placeholder="Filter nama, jabatan, NIP...">
+            </div>
+            <div class="card-body small">
+                <form method="POST" action="{{ url_for('akses_delegasi_massal') }}" id="formBulkRole">
+                    <div class="row g-2 align-items-center mb-3 bg-light p-2 rounded border">
+                        <div class="col-sm-7">
+                            <select name="role" class="form-select form-select-sm" required>
+                                {% for r_key, r_label in role_labels.items() %}
+                                <option value="{{ r_key }}" {% if r_key == 'guru' %}selected{% endif %}>
+                                    Assign sebagai: {{ r_label }}
+                                </option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                        <div class="col-sm-5">
+                            <button type="submit" class="btn btn-primary btn-sm w-100">
+                                <i class="bi bi-check2-square me-1"></i>Terapkan (<span id="selectedCount">0</span> dipilih)
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="table-responsive" style="max-height: 480px; overflow-y: auto;">
+                        <table class="table table-sm table-hover align-middle mb-0" id="gtkTable">
+                            <thead class="table-light sticky-top">
+                                <tr>
+                                    <th style="width: 32px;">
+                                        <input class="form-check-input" type="checkbox" id="checkAllVisible" title="Pilih semua yang tampil">
+                                    </th>
+                                    <th>Nama GTK & Jabatan</th>
+                                    <th>NIP / NUPTK</th>
+                                    <th>Role Saat Ini</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {% for g in gtk_list %}
+                                {% set current_role = delegasi_map.get(g.id) %}
+                                <tr class="gtk-row" data-search="{{ (g.nama ~ ' ' ~ (g.jabatan or '') ~ ' ' ~ (g.jenis_ptk or '') ~ ' ' ~ (g.nip or '') ~ ' ' ~ (g.nuptk or '') ~ ' ' ~ (current_role or 'guru default'))|lower }}">
+                                    <td>
+                                        <input class="form-check-input gtk-check" type="checkbox" name="gtk_ids" value="{{ g.id }}">
+                                    </td>
+                                    <td>
+                                        <div class="fw-semibold">{{ g.nama }}</div>
+                                        <div class="text-muted" style="font-size: 11px;">{{ g.jabatan or g.jenis_ptk or '-' }}</div>
+                                    </td>
+                                    <td><code>{{ g.nip or g.nuptk or '-' }}</code></td>
+                                    <td>
+                                        {% if current_role %}
+                                            <span class="badge {% if current_role == 'admin' %}bg-danger{% elif current_role in ['kaprog', 'kepsek'] %}bg-primary{% elif current_role == 'teknisi' %}bg-warning text-dark{% else %}bg-success{% endif %} text-uppercase">
+                                                {{ current_role }}
+                                            </span>
+                                        {% else %}
+                                            <span class="badge bg-light text-secondary border">Guru (Default)</span>
+                                        {% endif %}
+                                    </td>
+                                </tr>
+                                {% else %}
+                                <tr><td colspan="4" class="text-center text-muted py-3">Belum ada data GTK.</td></tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- Kolom Kanan: Kelola Tamu Luar -->
+    <div class="col-lg-5">
+        <div class="card border-0 shadow-sm mb-3">
+            <div class="card-header bg-white py-3">
+                <h6 class="fw-bold mb-0">Buat Akun Tamu Luar (Asesor / Industri / PKL)</h6>
+            </div>
+            <div class="card-body small">
+                <form method="POST" action="{{ url_for('akses_tamu_tambah') }}">
+                    <div class="row g-2 mb-2">
+                        <div class="col-5">
+                            <label class="form-label">Kode Login *</label>
+                            <input type="text" name="kode_tamu" class="form-control form-control-sm" placeholder="tamu-lsp01" required>
+                        </div>
+                        <div class="col-7">
+                            <label class="form-label">Nama Lengkap *</label>
+                            <input type="text" name="nama" class="form-control form-control-sm" required>
+                        </div>
+                    </div>
+                    <div class="row g-2 mb-2">
+                        <div class="col-7">
+                            <label class="form-label">Asal Instansi *</label>
+                            <input type="text" name="instansi" class="form-control form-control-sm" placeholder="PT Telkom / LSP" required>
+                        </div>
+                        <div class="col-5">
+                            <label class="form-label">No. HP / WA</label>
+                            <input type="text" name="no_hp" class="form-control form-control-sm">
+                        </div>
+                    </div>
+                    <div class="row g-2 mb-2">
+                        <div class="col-6">
+                            <label class="form-label">Password *</label>
+                            <input type="text" name="password" class="form-control form-control-sm" required>
+                        </div>
+                        <div class="col-6">
+                            <label class="form-label">Berlaku Hingga</label>
+                            <input type="date" name="berlaku_hingga" class="form-control form-control-sm">
+                        </div>
+                    </div>
+                    <div class="mb-2">
+                        <label class="form-label">Keperluan</label>
+                        <input type="text" name="keperluan" class="form-control form-control-sm" placeholder="Uji Kompetensi Keahlian TJKT">
+                    </div>
+                    <button type="submit" class="btn btn-success btn-sm w-100">Buat Akun Tamu</button>
+                </form>
+            </div>
+        </div>
+
+        <div class="card border-0 shadow-sm">
+            <div class="table-responsive">
+                <table class="table table-sm table-hover mb-0 small">
+                    <thead class="table-light">
+                        <tr><th>Kode & Nama</th><th>Instansi</th><th>Status</th><th class="text-end">Aksi</th></tr>
+                    </thead>
+                    <tbody>
+                        {% for t in tamu_list %}
+                        <tr>
+                            <td><code>{{ t.kode_tamu }}</code><div class="fw-semibold">{{ t.nama }}</div></td>
+                            <td>{{ t.instansi }}<div class="text-muted">{{ t.berlaku_hingga.strftime('%d/%m/%Y') if t.berlaku_hingga else 'Tanpa batas' }}</div></td>
+                            <td><span class="badge {% if t.is_active %}bg-success{% else %}bg-secondary{% endif %}">{{ 'Aktif' if t.is_active else 'Nonaktif' }}</span></td>
+                            <td class="text-end">
+                                <form method="POST" action="{{ url_for('akses_tamu_toggle', tamu_id=t.id) }}">
+                                    <button type="submit" class="btn btn-outline-secondary btn-sm">{{ 'Nonaktifkan' if t.is_active else 'Aktifkan' }}</button>
+                                </form>
+                            </td>
+                        </tr>
+                        {% else %}
+                        <tr><td colspan="4" class="text-center text-muted py-3">Belum ada akun tamu luar.</td></tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+    const filterInput = document.getElementById("filterGtkTable");
+    const checkAllVisible = document.getElementById("checkAllVisible");
+    const selectedCountEl = document.getElementById("selectedCount");
+    const rows = Array.from(document.querySelectorAll(".gtk-row"));
+
+    function updateSelectedCount() {
+        const count = document.querySelectorAll(".gtk-check:checked").length;
+        selectedCountEl.textContent = count;
+    }
+
+    // Filter baris tabel berdasarkan nama/jabatan/NIP
+    filterInput.addEventListener("input", () => {
+        const kw = filterInput.value.trim().toLowerCase();
+        rows.forEach((row) => {
+            const match = row.dataset.search.includes(kw);
+            row.style.display = match ? "" : "none";
+        });
+        checkAllVisible.checked = false;
+    });
+
+    // Centang hanya baris yang sedang tampil (agar filter lalu "Pilih Semua" aman!)
+    checkAllVisible.addEventListener("change", () => {
+        const checked = checkAllVisible.checked;
+        rows.forEach((row) => {
+            if (row.style.display !== "none") {
+                row.querySelector(".gtk-check").checked = checked;
+            }
+        });
+        updateSelectedCount();
+    });
+
+    document.querySelectorAll(".gtk-check").forEach((chk) => {
+        chk.addEventListener("change", updateSelectedCount);
+    });
+</script>
+{% endblock %}

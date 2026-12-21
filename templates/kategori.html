@@ -1,0 +1,152 @@
+{% extends "base.html" %}
+{% block title %}Manajemen Kategori Barang - NetLab TKJ{% endblock %}
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+    <div>
+        <h3 class="fw-bold mb-0"><i class="bi bi-tags me-2 text-primary"></i>Kategori Barang Lab</h3>
+        <small class="text-muted">Penambahan & pengeditan kategori otomatis dicek agar tidak ada duplikat.</small>
+    </div>
+    <a href="{{ url_for('barang_list') }}" class="btn btn-outline-secondary btn-sm">
+        <i class="bi bi-arrow-left me-1"></i>Kembali ke Barang Lab
+    </a>
+</div>
+
+<div class="row g-4">
+    <!-- Form Tambah Kategori -->
+    <div class="col-lg-4">
+        <div class="card border-0 shadow-sm">
+            <div class="card-header bg-white py-3">
+                <h6 class="fw-bold mb-0"><i class="bi bi-plus-circle me-1 text-primary"></i>Tambah Kategori Baru</h6>
+            </div>
+            <div class="card-body">
+                        <form method="POST" action="{{ url_for('kategori_tambah') }}" id="formTambahKat"
+                            data-norms="{{ categories | map(attribute='nama_normal') | list | tojson | forceescape }}">                    <div class="mb-3">
+                        <label class="form-label small fw-semibold">Nama Kategori *</label>
+                        <input type="text" name="nama" id="inputNamaKat"
+                            data-existing="{{ categories | map(attribute='nama_normal') | list | tojson | forceescape }}"
+                            class="form-control form-control-sm"
+                            placeholder="Contoh: Alat Fiber Optik" required maxlength="50">
+                        <div class="text-danger small mt-1 d-none" id="dupWarning">
+                            <i class="bi bi-exclamation-circle me-1"></i>Kategori ini sudah ada!
+                        </div>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label small fw-semibold">Keterangan (Opsional)</label>
+                        <input type="text" name="keterangan" class="form-control form-control-sm"
+                               placeholder="Splicer, OTDR, Cleaver..." maxlength="150">
+                    </div>
+                    <button type="submit" id="btnSimpanKat" class="btn btn-primary btn-sm w-100">
+                        <i class="bi bi-save me-1"></i>Simpan Kategori
+                    </button>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- Tabel Daftar Kategori -->
+    <div class="col-lg-8">
+        <div class="card border-0 shadow-sm">
+            <div class="table-responsive">
+                <table class="table table-hover align-middle mb-0 small">
+                    <thead class="table-light">
+                        <tr>
+                            <th>Nama Kategori</th>
+                            <th>Keterangan</th>
+                            <th class="text-center">Jumlah Barang</th>
+                            <th class="text-end">Aksi</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for k in categories %}
+                        {% set jumlah = usage_counts.get(k.nama, 0) %}
+                        <tr>
+                            <td class="fw-semibold">{{ k.nama }}</td>
+                            <td class="text-muted">{{ k.keterangan or '-' }}</td>
+                            <td class="text-center">
+                                <span class="badge bg-secondary">{{ jumlah }}</span>
+                            </td>
+                            <td class="text-end">
+                                <button type="button" class="btn btn-outline-primary btn-sm"
+                                        data-bs-toggle="modal"
+                                        data-bs-target="#modalEditKat{{ k.id }}"
+                                        title="Edit">
+                                    <i class="bi bi-pencil"></i>
+                                </button>
+                                <form method="POST" action="{{ url_for('kategori_hapus', kat_id=k.id) }}" class="d-inline"
+                                      onsubmit="return confirm('Hapus kategori {{ k.nama }}?');">
+                                    <button type="submit" class="btn btn-outline-danger btn-sm"
+                                            {% if jumlah > 0 %}disabled title="Masih digunakan {{ jumlah }} barang"{% else %}title="Hapus"{% endif %}>
+                                        <i class="bi bi-trash"></i>
+                                    </button>
+                                </form>
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Semua Modal Edit diletakkan DI LUAR table & card -->
+{% for k in categories %}
+{% set jumlah = usage_counts.get(k.nama, 0) %}
+<div class="modal fade" id="modalEditKat{{ k.id }}" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-sm">
+        <form method="POST" action="{{ url_for('kategori_edit', kat_id=k.id) }}" class="modal-content bg-white">
+            <div class="modal-header">
+                <h6 class="modal-title fw-bold">Edit Kategori</h6>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body small">
+                <div class="mb-2">
+                    <label class="form-label">Nama Kategori *</label>
+                    <input type="text" name="nama" class="form-control form-control-sm"
+                           value="{{ k.nama }}" required maxlength="50">
+                    <div class="form-text">Jika diubah, {{ jumlah }} barang terkait ikut diperbarui.</div>
+                </div>
+                <div class="mb-2">
+                    <label class="form-label">Keterangan</label>
+                    <input type="text" name="keterangan" class="form-control form-control-sm"
+                           value="{{ k.keterangan or '' }}" maxlength="150">
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-light btn-sm" data-bs-dismiss="modal">Batal</button>
+                <button type="submit" class="btn btn-primary btn-sm">Simpan</button>
+            </div>
+        </form>
+    </div>
+</div>
+{% endfor %}
+{% endblock %}
+
+{% block scripts %}
+<script>
+    // 1. Validasi real-time anti-duplikat pada Tambah Kategori
+    const katForm = document.getElementById("formTambahKat");
+    const existingNorms = JSON.parse(katForm.dataset.norms || "[]");
+    const inputKat = document.getElementById("inputNamaKat");
+    const dupWarn = document.getElementById("dupWarning");
+    const btnSimpan = document.getElementById("btnSimpanKat");
+
+    inputKat.addEventListener("input", () => {
+        const norm = inputKat.value.trim().replace(/\s+/g, " ").toLowerCase();
+        const isDup = existingNorms.includes(norm);
+        dupWarn.classList.toggle("d-none", !isDup);
+        btnSimpan.disabled = isDup;
+    });
+
+    // 2. Isi Modal Edit Kategori Tunggal
+    document.querySelectorAll(".btn-edit-kat").forEach((btn) => {
+        btn.addEventListener("click", () => {
+            document.getElementById("formEditKat").action = btn.dataset.action;
+            document.getElementById("editKatNama").value = btn.dataset.nama;
+            document.getElementById("editKatKet").value = btn.dataset.keterangan;
+            document.getElementById("editKatInfo").textContent =
+                `Jika diubah, ${btn.dataset.jumlah} barang terkait ikut diperbarui.`;
+        });
+    });
+</script>
+{% endblock %}

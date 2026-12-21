@@ -1,0 +1,188 @@
+{% extends "base.html" %}
+{% block title %}Laporan Penggunaan & Perbaikan - NetLab TKJ{% endblock %}
+{% block content %}
+<style>
+    @media print {
+        nav, .no-print, .alert { display: none !important; }
+        body { background: #fff !important; }
+        .container { max-width: 100% !important; padding: 0 !important; }
+        .card { box-shadow: none !important; border: 1px solid #ddd !important; }
+        .print-header { display: block !important; }
+    }
+</style>
+
+<!-- Kop Sekolah khusus saat Cetak / Print PDF -->
+<div class="print-header d-none text-center border-bottom border-2 border-dark pb-2 mb-3">
+    <h5 class="fw-bold mb-0">{{ sekolah.nama if sekolah else 'SMK NEGERI LAB TKJ' }}</h5>
+    <div class="small">{{ sekolah.alamat_jalan if sekolah else '' }} {{ sekolah.kabupaten_kota if sekolah else '' }}</div>
+    <div class="small">
+        {{ selected_semester.label if selected_semester else 'Semua Semester' }}
+        {% if start_date or end_date %} ({{ start_date or '...' }} s.d. {{ end_date or '...' }}){% endif %}
+    </div>
+    <div class="fw-bold mt-1">LAPORAN PENGGUNAAN & PERBAIKAN INVENTARIS LAB TKJ</div>
+    <div class="small">Periode: {{ start_date }} s.d. {{ end_date }}</div>
+</div>
+
+<div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2 no-print">
+    <div>
+        <h3 class="fw-bold mb-0"><i class="bi bi-file-earmark-bar-graph me-2 text-primary"></i>Laporan Penggunaan & Perbaikan</h3>
+        <small class="text-muted">Ringkasan pemakaian alat praktik, riwayat perbaikan, dan ekspor Excel (CSV).</small>
+    </div>
+    <button type="button" onclick="window.print()" class="btn btn-dark btn-sm">
+        <i class="bi bi-printer me-1"></i>Cetak / Simpan PDF
+    </button>
+</div>
+
+<!-- Filter Periode -->
+<div class="card border-0 shadow-sm mb-3 no-print">
+    <div class="card-body py-2">
+        <form method="GET" action="{{ url_for('laporan') }}" class="row g-2 align-items-end small">
+            <div class="col-md-3">
+                <label class="form-label mb-1">Dari Tanggal</label>
+                <input type="date" name="start_date" value="{{ start_date }}" class="form-control form-control-sm">
+            </div>
+            <div class="col-md-3">
+                <label class="form-label mb-1">Sampai Tanggal</label>
+                <input type="date" name="end_date" value="{{ end_date }}" class="form-control form-control-sm">
+            </div>
+            <div class="col-md-4">
+                <label class="form-label mb-1">Kategori Barang</label>
+                <select name="kategori" class="form-select form-select-sm">
+                    <option value="">Semua Kategori</option>
+                    {% for kat in kategori_list %}
+                    <option value="{{ kat }}" {% if kategori_filter == kat %}selected{% endif %}>{{ kat }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="col-md-2">
+                <button type="submit" class="btn btn-primary btn-sm w-100">Tampilkan</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- Ringkasan Statistik -->
+<div class="row g-3 mb-4">
+    <div class="col-6 col-md-3"><div class="card border-0 shadow-sm"><div class="card-body"><div class="small text-muted">Total Peminjaman</div><div class="fs-3 fw-bold text-primary">{{ ringkasan.total_pinjam }}</div></div></div></div>
+    <div class="col-6 col-md-3"><div class="card border-0 shadow-sm"><div class="card-body"><div class="small text-muted">Masih Dipinjam</div><div class="fs-3 fw-bold text-warning">{{ ringkasan.masih_dipinjam }}</div></div></div></div>
+    <div class="col-6 col-md-3"><div class="card border-0 shadow-sm"><div class="card-body"><div class="small text-muted">Total Laporan Rusak</div><div class="fs-3 fw-bold text-danger">{{ ringkasan.total_perbaikan }}</div></div></div></div>
+    <div class="col-6 col-md-3"><div class="card border-0 shadow-sm"><div class="card-body"><div class="small text-muted">Perbaikan Selesai</div><div class="fs-3 fw-bold text-success">{{ ringkasan.perbaikan_selesai }}</div></div></div></div>
+</div>
+
+<!-- Rekap Top 5 -->
+<div class="row g-3 mb-4">
+    <div class="col-md-6">
+        <div class="card border-0 shadow-sm h-100">
+            <div class="card-header bg-white py-2"><h6 class="fw-bold mb-0 small">Top 5 Alat Paling Sering Dipinjam</h6></div>
+            <div class="card-body p-0">
+                <table class="table table-sm mb-0 small">
+                    <tbody>
+                        {% for tp in top_pinjam %}
+                        <tr><td><code>{{ tp.kode_aset }}</code> {{ tp.nama_barang }}</td><td class="text-end fw-bold">{{ tp.total }}x</td></tr>
+                        {% else %}
+                        <tr><td class="text-muted p-3">Belum ada data pada periode ini.</td></tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-6">
+        <div class="card border-0 shadow-sm h-100">
+            <div class="card-header bg-white py-2"><h6 class="fw-bold mb-0 small">Top 5 Alat Paling Sering Mengalami Kerusakan</h6></div>
+            <div class="card-body p-0">
+                <table class="table table-sm mb-0 small">
+                    <tbody>
+                        {% for tr in top_rusak %}
+                        <tr><td><code>{{ tr.kode_aset }}</code> {{ tr.nama_barang }}</td><td class="text-end fw-bold text-danger">{{ tr.total }}x</td></tr>
+                        {% else %}
+                        <tr><td class="text-muted p-3">Belum ada kerusakan pada periode ini.</td></tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Tabel Detail Penggunaan -->
+<div class="card border-0 shadow-sm mb-4">
+    <div class="card-header bg-white py-2 d-flex justify-content-between align-items-center">
+        <h6 class="fw-bold mb-0 small">Rincian Penggunaan / Peminjaman Barang ({{ pinjam_rows|length }})</h6>
+        <div class="col-md-3">
+            <label class="form-label mb-1">Semester / Tahun Ajaran</label>
+            <select name="semester_kode" class="form-select form-select-sm">
+                <option value="all" {% if semester_kode == 'all' %}selected{% endif %}>Semua Semester</option>
+                {% for s in semesters %}
+                <option value="{{ s.kode }}" {% if semester_kode == s.kode %}selected{% endif %}>{{ s.label }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <a href="{{ url_for('laporan_export_peminjaman', start_date=start_date, end_date=end_date, kategori=kategori_filter) }}"
+           class="btn btn-outline-success btn-sm no-print">
+            <i class="bi bi-file-earmark-excel me-1"></i>Export CSV
+        </a>
+    </div>
+    <div class="table-responsive">
+        <table class="table table-sm table-hover mb-0 small">
+            <thead class="table-light">
+                <tr><th>Tgl Pinjam</th><th>Barang</th><th>Peminjam</th><th>Keperluan</th><th>Status</th><th>Tgl Kembali</th></tr>
+            </thead>
+            <tbody>
+                {% for p in pinjam_rows %}
+                <tr>
+                    <td>{{ p.tanggal_pinjam.strftime('%d/%m/%Y %H:%M') }}</td>
+                    <td><code>{{ p.barang.kode_aset }}</code> {{ p.barang.nama_barang }}</td>
+                    <td>{{ get_nama_peminjam(p) }}</td>
+                    <td>{{ p.keperluan }}</td>
+                    <td>{{ p.status_pinjam }} ({{ p.kondisi_kembali or 'Aktif' }})</td>
+                    <td>{{ p.tanggal_kembali.strftime('%d/%m/%Y %H:%M') if p.tanggal_kembali else '-' }}</td>
+                </tr>
+                {% else %}
+                <tr><td colspan="6" class="text-center text-muted py-3">Tidak ada data penggunaan pada periode ini.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<!-- Tabel Detail Perbaikan -->
+<div class="card border-0 shadow-sm">
+    <div class="card-header bg-white py-2 d-flex justify-content-between align-items-center">
+        <h6 class="fw-bold mb-0 small">Rincian Perbaikan / Maintenance Barang ({{ perbaikan_rows|length }})</h6>
+        <div class="col-md-3">
+            <label class="form-label mb-1">Semester / Tahun Ajaran</label>
+            <select name="semester_kode" class="form-select form-select-sm">
+                <option value="all" {% if semester_kode == 'all' %}selected{% endif %}>Semua Semester</option>
+                {% for s in semesters %}
+                <option value="{{ s.kode }}" {% if semester_kode == s.kode %}selected{% endif %}>{{ s.label }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <a href="{{ url_for('laporan_export_perbaikan', start_date=start_date, end_date=end_date, kategori=kategori_filter) }}"
+           class="btn btn-outline-success btn-sm no-print">
+            <i class="bi bi-file-earmark-excel me-1"></i>Export CSV
+        </a>
+    </div>
+    <div class="table-responsive">
+        <table class="table table-sm table-hover mb-0 small">
+            <thead class="table-light">
+                <tr><th>Tgl Lapor</th><th>Barang</th><th>Pelapor & Keluhan</th><th>Teknisi & Tindakan</th><th>Status</th></tr>
+            </thead>
+            <tbody>
+                {% for r in perbaikan_rows %}
+                <tr>
+                    <td>{{ r.tanggal_lapor.strftime('%d/%m/%Y') }}</td>
+                    <td><code>{{ r.barang.kode_aset }}</code> {{ r.barang.nama_barang }}</td>
+                    <td><strong>{{ r.pelapor }}</strong>: {{ r.keluhan }}</td>
+                    <td><strong>{{ r.teknisi or '-' }}</strong>: {{ r.tindakan or '-' }}</td>
+                    <td>{{ r.status_perbaikan }}</td>
+                </tr>
+                {% else %}
+                <tr><td colspan="5" class="text-center text-muted py-3">Tidak ada data perbaikan pada periode ini.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}

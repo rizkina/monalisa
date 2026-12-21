@@ -1,0 +1,245 @@
+{% extends "base.html" %}
+{% block title %}Peminjaman Alat Lab - NetLab TKJ{% endblock %}
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+    <div>
+        <h3 class="fw-bold mb-0"><i class="bi bi-arrow-left-right me-2 text-primary"></i>Peminjaman Alat Lab TKJ</h3>
+        <small class="text-muted">Terintegrasi dengan data aktif Peserta Didik & GTK dari Dapodik.</small>
+    </div>
+</div>
+
+<div class="row g-4">
+    <!-- Form Peminjaman Baru -->
+    <div class="col-lg-4">
+        <div class="card border-0 shadow-sm">
+            <div class="card-header bg-white py-3">
+                <h6 class="fw-bold mb-0"><i class="bi bi-plus-circle me-1 text-primary"></i>Catat Peminjaman Baru</h6>
+            </div>
+            <div class="card-body small">
+                <form method="POST" action="{{ url_for('peminjaman_pinjam') }}">
+                    <div class="mb-3">
+                        <label class="form-label fw-semibold">1. Pilih Barang Tersedia *</label>
+                        <input type="text" id="filterBarang" class="form-control form-control-sm mb-1" placeholder="Filter cepat kode/nama barang...">
+                        <select name="barang_id" id="selectBarang" class="form-select form-select-sm" size="4" required>
+                            {% for b in barang_tersedia %}
+                            <option value="{{ b.id }}">{{ b.kode_aset }} — {{ b.nama_barang }}</option>
+                            {% else %}
+                            <option value="" disabled>Tidak ada barang berstatus Tersedia</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+
+                    <div class="mb-2">
+                        <label class="form-label fw-semibold">2. Tipe Peminjam *</label>
+                        <select name="peminjam_tipe" id="peminjamTipe" class="form-select form-select-sm">
+                            <option value="siswa">Siswa (Peserta Didik)</option>
+                            <option value="guru">Guru / Tendik (GTK)</option>
+                        </select>
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label fw-semibold">3. Cari Nama / NIPD / Kelas *</label>
+                        <input type="text" id="searchPeminjam" class="form-control form-control-sm mb-1"
+                               placeholder="Ketik nama siswa atau kelas (misal: TJKT)...">
+                        <select name="peminjam_id" id="selectPeminjam" class="form-select form-select-sm" size="4" required>
+                            <option value="" disabled>Ketik nama untuk mencari...</option>
+                        </select>
+                        <div class="form-text">Menampilkan maksimal 30 hasil teratas yang berstatus aktif.</div>
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label fw-semibold">4. Keperluan Praktik *</label>
+                        <input type="text" name="keperluan" class="form-control form-control-sm"
+                               placeholder="Contoh: Praktik Routing OSPF X TJKT 1" required maxlength="200">
+                    </div>
+
+                    <button type="submit" class="btn btn-primary btn-sm w-100" {% if not barang_tersedia %}disabled{% endif %}>
+                        <i class="bi bi-check2-circle me-1"></i>Pinjamkan Alat
+                    </button>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- Daftar Peminjaman -->
+    <div class="col-lg-8">
+        <ul class="nav nav-tabs mb-3">
+            <li class="nav-item">
+                <a class="nav-link {% if tab == 'aktif' %}active fw-bold{% endif %}" href="{{ url_for('peminjaman_list', tab='aktif') }}">
+                    Sedang Dipinjam <span class="badge bg-warning text-dark">{{ aktif_count }}</span>
+                </a>
+            </li>
+            <li class="nav-item">
+                <a class="nav-link {% if tab == 'riwayat' %}active fw-bold{% endif %}" href="{{ url_for('peminjaman_list', tab='riwayat') }}">
+                    Riwayat Pengembalian <span class="badge bg-secondary">{{ riwayat_count }}</span>
+                </a>
+            </li>
+        </ul>
+
+        <div class="card border-0 shadow-sm">
+            <div class="table-responsive">
+                <table class="table table-hover align-middle mb-0 small">
+                    <thead class="table-light">
+                        <tr>
+                            <th>Barang</th>
+                            <th>Peminjam</th>
+                            <th>Keperluan</th>
+                            <th>Waktu Pinjam</th>
+                            {% if tab == 'riwayat' %}
+                            <th>Kembali & Kondisi</th>
+                            {% else %}
+                            <th class="text-end">Aksi</th>
+                            {% endif %}
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for p in transaksi %}
+                        <tr>
+                            <td>
+                                <code>{{ p.barang.kode_aset }}</code>
+                                <div class="fw-semibold">{{ p.barang.nama_barang }}</div>
+                            </td>
+                            <td>
+                                {% if p.peminjam_tipe == 'guru' and p.guru %}
+                                    <span class="badge bg-success">GTK</span> {{ p.guru.nama }}
+                                {% elif p.siswa %}
+                                    <span class="badge bg-info text-dark">{{ p.siswa.nama_rombel or 'Siswa' }}</span> {{ p.siswa.nama }}
+                                {% else %}
+                                    -
+                                {% endif %}
+                            </td>
+                            <td>{{ p.keperluan }}</td>
+                            <td class="text-muted">{{ p.tanggal_pinjam.strftime('%d/%m/%Y %H:%M') }}</td>
+                            {% if tab == 'riwayat' %}
+                            <td>
+                                <div class="text-muted">{{ p.tanggal_kembali.strftime('%d/%m/%Y %H:%M') if p.tanggal_kembali else '-' }}</div>
+                                <span class="badge {% if p.kondisi_kembali == 'Baik' %}bg-success{% elif p.kondisi_kembali == 'Rusak Ringan' %}bg-warning text-dark{% else %}bg-danger{% endif %}">
+                                    {{ p.kondisi_kembali }}
+                                </span>
+                            </td>
+                            {% else %}
+                            <td class="text-end">
+                                <button type="button"
+                                        class="btn btn-success btn-sm btn-kembali"
+                                        data-action="{{ url_for('peminjaman_kembali', pinjam_id=p.id) }}"
+                                        data-barang="{{ p.barang.kode_aset }} - {{ p.barang.nama_barang }}"
+                                        data-bs-toggle="modal"
+                                        data-bs-target="#modalKembali">
+                                    <i class="bi bi-box-arrow-in-left me-1"></i>Kembalikan
+                                </button>
+                            </td>
+                            {% endif %}
+                        </tr>
+                        {% else %}
+                        <tr>
+                            <td colspan="5" class="text-center text-muted py-4">Belum ada data pada tab ini.</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Modal Pengembalian Alat (Di luar tabel) -->
+<div class="modal fade" id="modalKembali" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-sm">
+        <form method="POST" action="" id="formKembali" class="modal-content bg-white">
+            <div class="modal-header">
+                <h6 class="modal-title fw-bold">Pengembalian Alat</h6>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body small">
+                <div class="alert alert-light border py-2 mb-2" id="kembaliBarangLabel"></div>
+                <div class="mb-2">
+                    <label class="form-label fw-semibold">Kondisi Saat Dikembalikan *</label>
+                    <select name="kondisi_kembali" id="kondisiKembali" class="form-select form-select-sm">
+                        <option value="Baik">Baik (Kembali Tersedia)</option>
+                        <option value="Rusak Ringan">Rusak Ringan</option>
+                        <option value="Rusak Berat">Rusak Berat (Otomatis Masuk Perbaikan)</option>
+                    </select>
+                </div>
+                <div class="mb-2 d-none" id="boxCatatanRusak">
+                    <label class="form-label fw-semibold">Catatan Kerusakan</label>
+                    <textarea name="catatan_rusak" class="form-control form-control-sm" rows="2" placeholder="Jelaskan kerusakan alat..."></textarea>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-light btn-sm" data-bs-dismiss="modal">Batal</button>
+                <button type="submit" class="btn btn-success btn-sm">Konfirmasi Kembali</button>
+            </div>
+        </form>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+    // 1. Filter cepat daftar barang tersedia di browser
+    const filterBarang = document.getElementById("filterBarang");
+    const selectBarang = document.getElementById("selectBarang");
+    const allBarangOptions = Array.from(selectBarang.options).map((o) => ({ value: o.value, text: o.text, disabled: o.disabled }));
+
+    filterBarang.addEventListener("input", () => {
+        const keyword = filterBarang.value.toLowerCase();
+        selectBarang.innerHTML = "";
+        allBarangOptions
+            .filter((o) => o.text.toLowerCase().includes(keyword))
+            .forEach((o) => {
+                const opt = new Option(o.text, o.value);
+                opt.disabled = o.disabled;
+                selectBarang.add(opt);
+            });
+    });
+
+    // 2. Pencarian AJAX Siswa / Guru dari 1400+ data Dapodik
+    const peminjamTipe = document.getElementById("peminjamTipe");
+    const searchPeminjam = document.getElementById("searchPeminjam");
+    const selectPeminjam = document.getElementById("selectPeminjam");
+    let searchTimer = null;
+
+    async function loadPeminjam() {
+        const tipe = peminjamTipe.value;
+        const q = searchPeminjam.value.trim();
+        const url = `{{ url_for('api_peminjam') }}?tipe=${encodeURIComponent(tipe)}&q=${encodeURIComponent(q)}`;
+
+        try {
+            const resp = await fetch(url);
+            const list = await resp.json();
+            selectPeminjam.innerHTML = "";
+            if (list.length === 0) {
+                const opt = new Option("Tidak ditemukan...", "");
+                opt.disabled = true;
+                selectPeminjam.add(opt);
+            } else {
+                list.forEach((item) => selectPeminjam.add(new Option(item.label, item.id)));
+            }
+        } catch (err) {
+            selectPeminjam.innerHTML = '<option disabled>Gagal memuat data</option>';
+        }
+    }
+
+    peminjamTipe.addEventListener("change", () => {
+        searchPeminjam.value = "";
+        loadPeminjam();
+    });
+    searchPeminjam.addEventListener("input", () => {
+        clearTimeout(searchTimer);
+        searchTimer = setTimeout(loadPeminjam, 250);
+    });
+    loadPeminjam();
+
+    // 3. Modal Pengembalian
+    document.querySelectorAll(".btn-kembali").forEach((btn) => {
+        btn.addEventListener("click", () => {
+            document.getElementById("formKembali").action = btn.dataset.action;
+            document.getElementById("kembaliBarangLabel").textContent = btn.dataset.barang;
+        });
+    });
+
+    document.getElementById("kondisiKembali").addEventListener("change", (e) => {
+        document.getElementById("boxCatatanRusak").classList.toggle("d-none", e.target.value !== "Rusak Berat");
+    });
+</script>
+{% endblock %}

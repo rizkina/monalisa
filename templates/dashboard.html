@@ -1,0 +1,85 @@
+{% extends "base.html" %}
+{% block title %}Dashboard - NetLab TKJ{% endblock %}
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-4">
+    <div>
+        <h3 class="fw-bold mb-0">Dashboard Lab TKJ</h3>
+        <small class="text-muted">
+            {% if sekolah %}
+                {{ sekolah.nama }} (NPSN: {{ sekolah.npsn }}) — {{ sekolah.kabupaten_kota }}
+            {% else %}
+                Data sekolah belum disinkronkan. Buka menu Server Dapodik.
+            {% endif %}
+        </small>
+    </div>
+    <a href="{{ url_for('dapodik_settings') }}" class="btn btn-primary btn-sm">
+        <i class="bi bi-gear me-1"></i>Atur Server Dapodik
+    </a>
+</div>
+
+<div class="row g-3 mb-4">
+    <div class="col-md-4 col-lg-2">
+        <div class="card border-0 shadow-sm h-100">
+            <div class="card-body">
+                <div class="text-muted small">Rombel</div>
+                <div class="fs-3 fw-bold text-primary">{{ summary.total_rombel }}</div>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-4 col-lg-2">
+        <div class="card border-0 shadow-sm h-100">
+            <div class="card-body">
+                <div class="text-muted small">Guru / Tendik</div>
+                <div class="fs-3 fw-bold text-success">{{ summary.total_gtk }}</div>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-4 col-lg-2">
+        <div class="card border-0 shadow-sm h-100">
+            <div class="card-body">
+                <div class="text-muted small">Peserta Didik</div>
+                <div class="fs-3 fw-bold text-info">{{ summary.total_siswa }}</div>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-4 col-lg-2">
+        <div class="card border-0 shadow-sm h-100">
+            <div class="card-body">
+                <div class="text-muted small">Aset Barang</div>
+                <div class="fs-3 fw-bold text-dark">{{ summary.total_barang }}</div>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-4 col-lg-2">
+        <div class="card border-0 shadow-sm h-100">
+            <div class="card-body">
+                <div class="text-muted small">Pinjam Aktif</div>
+                <div class="fs-3 fw-bold text-warning">{{ summary.pinjam_aktif }}</div>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-4 col-lg-2">
+        <div class="card border-0 shadow-sm h-100">
+            <div class="card-body">
+                <div class="text-muted small">Perbaikan</div>
+                <div class="fs-3 fw-bold text-danger">{{ summary.perbaikan_aktif }}</div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="card border-0 shadow-sm">
+    <div class="card-body">
+        <h6 class="fw-bold mb-2"><i class="bi bi-info-circle me-1 text-primary"></i>Status Integrasi Dapodik</h6>
+        <p class="mb-1 small">
+            Mode aktif:
+            <span class="badge {% if dapodik_cfg and dapodik_cfg.mode == 'live' %}bg-success{% else %}bg-secondary{% endif %}">
+                {{ dapodik_cfg.mode|upper if dapodik_cfg else 'MOCK' }}
+            </span>
+        </p>
+        <p class="mb-0 small text-muted">
+            Sinkronisasi terakhir: {{ dapodik_cfg.last_sync_status if dapodik_cfg and dapodik_cfg.last_sync_status else 'Belum pernah dijalankan' }}
+        </p>
+    </div>
+</div>
+{% endblock %}

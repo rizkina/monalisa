@@ -1,0 +1,158 @@
+{
+  "sekolah": {
+    "results": 1,
+    "id": "sekolah_id",
+    "start": 0,
+    "limit": 20,
+    "rows": {
+      "sekolah_id": "11111111-1111-1111-1111-111111111111",
+      "nama": "SMK NEGERI 1 NUSANTARA (DEMO)",
+      "npsn": "99990001",
+      "alamat_jalan": "JL. TEKNOLOGI JARINGAN NO. 10",
+      "kecamatan": "Kec. Merdeka",
+      "kabupaten_kota": "Kab. Nusantara",
+      "provinsi": "Prov. Jawa Tengah",
+      "nomor_telepon": "0240000111",
+      "email": "info@smkn1nusantara-demo.sch.id",
+      "website": "http://www.smkn1nusantara-demo.sch.id"
+    }
+  },
+  "rombel": {
+    "results": 3,
+    "id": "rombongan_belajar_id",
+    "start": 0,
+    "limit": 20,
+    "rows": [
+      {
+        "rombongan_belajar_id": "22222222-0001-0001-0001-000000000001",
+        "nama": "X TJKT 1",
+        "tingkat_pendidikan_id_str": "Kelas 10",
+        "semester_id": "20261",
+        "id_ruang_str": "LAB TKJ 1",
+        "ptk_id_str": "Budi Santoso, S.Kom",
+        "jurusan_id_str": "Teknik Jaringan Komputer dan Telekomunikasi"
+      },
+      {
+        "rombongan_belajar_id": "22222222-0001-0001-0001-000000000002",
+        "nama": "XI TJKT 1",
+        "tingkat_pendidikan_id_str": "Kelas 11",
+        "semester_id": "20261",
+        "id_ruang_str": "LAB TKJ 2",
+        "ptk_id_str": "Rina Wijaya, S.T",
+        "jurusan_id_str": "Teknik Jaringan Komputer dan Telekomunikasi"
+      },
+      {
+        "rombongan_belajar_id": "22222222-0001-0001-0001-000000000003",
+        "nama": "XII TJKT 1",
+        "tingkat_pendidikan_id_str": "Kelas 12",
+        "semester_id": "20261",
+        "id_ruang_str": "LAB SERVER",
+        "ptk_id_str": "Andi Pratama, M.Kom",
+        "jurusan_id_str": "Teknik Jaringan Komputer dan Telekomunikasi"
+      }
+    ]
+  },
+  "gtk": {
+    "results": 3,
+    "id": "ptk_terdaftar_id",
+    "start": 0,
+    "limit": 20,
+    "rows": [
+      {
+        "ptk_id": "33333333-0001-0001-0001-000000000001",
+        "nama": "Budi Santoso, S.Kom",
+        "jenis_kelamin": "L",
+        "nuptk": "1001000000000001",
+        "nip": "198901012020121001",
+        "nik": "3316010104850001",
+        "jenis_ptk_id_str": "Guru",
+        "jabatan_ptk_id_str": "Guru Produktif TJKT",
+        "status_kepegawaian_id_str": "PNS"
+      },
+      {
+        "ptk_id": "33333333-0001-0001-0001-000000000002",
+        "nama": "Rina Wijaya, S.T",
+        "jenis_kelamin": "P",
+        "nuptk": "1001000000000002",
+        "nip": "199205122022212002",
+        "nik": "3322175004850002",
+        "jenis_ptk_id_str": "Guru",
+        "jabatan_ptk_id_str": "Kepala Lab TKJ",
+        "status_kepegawaian_id_str": "PPPK"
+      },
+      {
+        "ptk_id": "33333333-0001-0001-0001-000000000003",
+        "nama": "Andi Pratama, M.Kom",
+        "jenis_kelamin": "L",
+        "nuptk": "1001000000000003",
+        "nip": "",
+        "nik": "3322161008850001",
+        "jenis_ptk_id_str": "Tenaga Kependidikan",
+        "jabatan_ptk_id_str": "Teknisi Jaringan / Toolman",
+        "status_kepegawaian_id_str": "GTY / Honorer"
+      }
+    ]
+  },
+  "pd": {
+    "results": 6,
+    "id": "registrasi_id",
+    "start": 0,
+    "limit": 20,
+    "rows": [
+      {
+        "peserta_didik_id": "44444444-0001-0001-0001-000000000001",
+        "nipd": "261001",
+        "nisn": "0090000001",
+        "nama": "Ahmad Fauzi",
+        "jenis_kelamin": "L",
+        "rombongan_belajar_id": "22222222-0001-0001-0001-000000000001",
+        "nama_rombel": "X TJKT 1"
+      },
+      {
+        "peserta_didik_id": "44444444-0001-0001-0001-000000000002",
+        "nipd": "261002",
+        "nisn": "0090000002",
+        "nama": "Siti Nurhaliza",
+        "jenis_kelamin": "P",
+        "rombongan_belajar_id": "22222222-0001-0001-0001-000000000001",
+        "nama_rombel": "X TJKT 1"
+      },
+      {
+        "peserta_didik_id": "44444444-0001-0001-0001-000000000003",
+        "nipd": "251015",
+        "nisn": "0080000003",
+        "nama": "Dimas Saputra",
+        "jenis_kelamin": "L",
+        "rombongan_belajar_id": "22222222-0001-0001-0001-000000000002",
+        "nama_rombel": "XI TJKT 1"
+      },
+      {
+        "peserta_didik_id": "44444444-0001-0001-0001-000000000004",
+        "nipd": "251016",
+        "nisn": "0080000004",
+        "nama": "Nadia Putri",
+        "jenis_kelamin": "P",
+        "rombongan_belajar_id": "22222222-0001-0001-0001-000000000002",
+        "nama_rombel": "XI TJKT 1"
+      },
+      {
+        "peserta_didik_id": "44444444-0001-0001-0001-000000000005",
+        "nipd": "241021",
+        "nisn": "0070000005",
+        "nama": "Rizky Ramadhan",
+        "jenis_kelamin": "L",
+        "rombongan_belajar_id": "22222222-0001-0001-0001-000000000003",
+        "nama_rombel": "XII TJKT 1"
+      },
+      {
+        "peserta_didik_id": "44444444-0001-0001-0001-000000000006",
+        "nipd": "241022",
+        "nisn": "0070000006",
+        "nama": "Aulia Rahma",
+        "jenis_kelamin": "P",
+        "rombongan_belajar_id": "22222222-0001-0001-0001-000000000003",
+        "nama_rombel": "XII TJKT 1"
+      }
+    ]
+  }
+}
