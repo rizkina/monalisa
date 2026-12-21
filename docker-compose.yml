@@ -1,0 +1,93 @@
+services:
+  web:
+    build: .
+    container_name: netlab-tkj-web
+    restart: unless-stopped
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      - TZ=Asia/Jakarta
+      - USE_SECURE_COOKIE=${USE_SECURE_COOKIE:-1}
+      - GUNICORN_WORKERS=2
+      - GUNICORN_THREADS=4
+      # === OPSIONAL DATABASE VIA COMPOSE (bisa juga cukup diisi di .env) ===
+      # Untuk PostgreSQL container:
+      # - DATABASE_URL=postgresql+psycopg://tkj_user:tkj_pass@postgres:5432/netlab_tkj
+      # Untuk MariaDB container:
+      # - DATABASE_URL=mysql+pymysql://tkj_user:tkj_pass@mariadb:3306/netlab_tkj
+    volumes:
+      - ./instance:/app/instance
+    extra_hosts:
+      # Agar container bisa mengakses Dapodik yang terpasang di host (http://host.docker.internal:5774)
+      - "host.docker.internal:host-gateway"
+
+  nginx:
+    image: nginx:alpine
+    container_name: netlab-tkj-nginx
+    restart: unless-stopped
+    depends_on:
+      web:
+        condition: service_healthy
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./deploy/nginx.docker.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./deploy/certs:/etc/nginx/certs
+    command:
+      - /bin/sh
+      - -c
+      - |
+        if [ ! -f /etc/nginx/certs/server.crt ]; then
+          echo '[Nginx] Membuat sertifikat HTTPS self-signed otomatis...'
+          apk add --no-cache openssl >/dev/null 2>&1 || true
+          openssl req -x509 -nodes -days 365 -newkey rsa:2048 \
+            -keyout /etc/nginx/certs/server.key \
+            -out /etc/nginx/certs/server.crt \
+            -subj '/CN=netlab-tkj.local'
+        fi
+        exec nginx -g 'daemon off;'
+
+  # Jalankan dengan: docker compose --profile mariadb up -d --build
+  mariadb:
+    image: mariadb:11
+    container_name: netlab-tkj-mariadb
+    profiles: ["mariadb"]
+    restart: unless-stopped
+    environment:
+      TZ: Asia/Jakarta
+      MARIADB_ROOT_PASSWORD: ${DB_ROOT_PASS:-tkj_root_pass}
+      MARIADB_DATABASE: ${DB_NAME:-netlab_tkj}
+      MARIADB_USER: ${DB_USER:-tkj_user}
+      MARIADB_PASSWORD: ${DB_PASS:-tkj_pass}
+    volumes:
+      - mariadb_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Jalankan dengan: docker compose --profile postgres up -d --build
+  postgres:
+    image: postgres:16-alpine
+    container_name: netlab-tkj-postgres
+    profiles: ["postgres"]
+    restart: unless-stopped
+    environment:
+      TZ: Asia/Jakarta
+      POSTGRES_DB: ${DB_NAME:-netlab_tkj}
+      POSTGRES_USER: ${DB_USER:-tkj_user}
+      POSTGRES_PASSWORD: ${DB_PASS:-tkj_pass}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  mariadb_data:
+  postgres_data:

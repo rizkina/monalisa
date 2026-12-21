@@ -1,38 +1,40 @@
 # config.py
-# Catatan CS50 AI Policy: Mekanisme auto-generate SECRET_KEY persisten dibuat bersama AI
-# menggunakan modul secrets (CSPRNG) dan python-dotenv.
-# config.py
-# CS50 AI Policy Note: A mechanism for automatically generating a persistent SECRET_KEY is implemented alongside the AI
-# using the secrets module (CSPRNG) and python-dotenv.
-
 import os
 import secrets
 from dotenv import load_dotenv, set_key
 
 BASE_DIR = os.path.abspath(os.path.dirname(__file__))
+INSTANCE_DIR = os.path.join(BASE_DIR, "instance")
+os.makedirs(INSTANCE_DIR, exist_ok=True)
+
 ENV_PATH = os.path.join(BASE_DIR, ".env")
+if os.path.exists(ENV_PATH):
+    load_dotenv(ENV_PATH)
 
-load_dotenv(ENV_PATH)
-
+APP_VERSION = os.environ.get("APP_VERSION", "2.0.0")
+APP_COPYRIGHT = os.environ.get("APP_COPYRIGHT", "MONALISA — Rizki Nugroho Apriyanto")
 
 def get_or_create_secret_key():
-    """Mengambil SECRET_KEY dari environment/.env; jika kosong, generate otomatis lalu simpan."""
+    """Mengambil SECRET_KEY dari ENV/.env, atau simpan permanen di instance/.secret_key."""
     key = os.environ.get("SECRET_KEY", "").strip()
     if key:
         return key
 
-    # Generate 256-bit random hex string (64 karakter aman)
-    new_key = secrets.token_hex(32)
+    secret_file = os.path.join(INSTANCE_DIR, ".secret_key")
+    if os.path.exists(secret_file):
+        with open(secret_file, "r", encoding="utf-8") as f:
+            saved = f.read().strip()
+            if saved:
+                return saved
 
+    new_key = secrets.token_hex(32)
     try:
-        # Buat file .env jika belum ada (misal saat baru clone dari GitHub)
-        if not os.path.exists(ENV_PATH):
-            with open(ENV_PATH, "w", encoding="utf-8") as f:
-                f.write("")
-        # Simpan key baru ke dalam file .env agar permanen
-        set_key(ENV_PATH, "SECRET_KEY", new_key)
+        if os.path.exists(ENV_PATH):
+            set_key(ENV_PATH, "SECRET_KEY", new_key)
+        else:
+            with open(secret_file, "w", encoding="utf-8") as f:
+                f.write(new_key)
     except OSError:
-        # Fallback jika folder bersifat read-only
         pass
 
     os.environ["SECRET_KEY"] = new_key
@@ -42,13 +44,22 @@ def get_or_create_secret_key():
 class Config:
     SECRET_KEY = get_or_create_secret_key()
 
-    # Jika DATABASE_URL tidak diatur atau kosong di .env, otomatis pakai SQLite lokal
     _db_url = os.environ.get("DATABASE_URL", "").strip()
-    SQLALCHEMY_DATABASE_URI = _db_url if _db_url else f"sqlite:///{os.path.join(BASE_DIR, 'lab_tkj.db')}"
-    SQLALCHEMY_TRACK_MODIFICATIONS = False
+    if _db_url.startswith("postgres://"):
+        _db_url = _db_url.replace("postgres://", "postgresql+psycopg://", 1)
+    elif _db_url.startswith("postgresql://"):
+        _db_url = _db_url.replace("postgresql://", "postgresql+psycopg://", 1)
+
+    _default_sqlite = f"sqlite:///{os.path.join(INSTANCE_DIR, 'lab_tkj.db')}"
+    SQLALCHEMY_DATABASE_URI = _db_url if _db_url else _default_sqlite
+
+    # Keamanan Cookie Session (aktifkan USE_SECURE_COOKIE=1 jika sudah pakai HTTPS)
+    SESSION_COOKIE_HTTPONLY = True
+    SESSION_COOKIE_SAMESITE = "Lax"
+    SESSION_COOKIE_SECURE = os.environ.get("USE_SECURE_COOKIE", "0") == "1"
 
     # Konfigurasi Web Service Dapodik
-    DAPODIK_MODE = os.environ.get("DAPODIK_MODE", "mock")  # 'mock' atau 'live'
+    DAPODIK_MODE = os.environ.get("DAPODIK_MODE", "mock")
     DAPODIK_URL = os.environ.get("DAPODIK_URL", "http://localhost:5774")
     DAPODIK_NPSN = os.environ.get("DAPODIK_NPSN", "")
     DAPODIK_TOKEN = os.environ.get("DAPODIK_TOKEN", "")

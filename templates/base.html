@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>{% block title %}NetLab TKJ Inventory{% endblock %}</title>
+    <title>{% block title %}Monalisa{% endblock %}</title>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
     <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
     <style>
@@ -69,13 +69,24 @@
     </style>
 </head>
 <body class="bg-light">
+    {% macro render_footer() %}
+    <footer class="bg-white border-top px-4 py-2 text-muted small d-flex flex-wrap justify-content-between align-items-center gap-2 no-print mt-auto">
+        <div>
+            &copy; {{ current_year }} <strong>{{ app_copyright }}</strong>. Hak Cipta Dilindungi.
+        </div>
+        <div>
+            <span class="badge bg-light text-secondary border">MONALISA v{{ app_version }}</span>
+        </div>
+    </footer>
+    {% endmacro %}
+
     {% if session.get("user_id") %}
     <div class="sidebar-backdrop no-print" id="sidebarBackdrop"></div>
     <div class="app-wrapper">
         <aside class="sidebar text-white p-3 shadow-sm no-print" id="sidebar">
             <a href="{{ url_for('dashboard') }}" class="d-flex align-items-center text-white text-decoration-none mb-3 pb-2 border-bottom border-secondary border-opacity-50">
                 <i class="bi bi-hdd-network fs-4 text-info me-2"></i>
-                <span class="fs-5 fw-bold sidebar-text">NetLab TKJ</span>
+                <span class="fs-5 fw-bold sidebar-text">MONALISA</span>
             </a>
 
             <ul class="nav flex-column mb-auto">
@@ -105,6 +116,11 @@
                     </a>
                 </li>
                 <li class="nav-item">
+                    <a class="nav-link {% if request.endpoint == 'bahan_list' %}active{% endif %}" href="{{ url_for('bahan_list') }}" title="Bahan & Sparepart">
+                        <i class="bi bi-boxes me-2"></i><span class="sidebar-text">Bahan & Sparepart</span>
+                    </a>
+                </li>
+                <li class="nav-item">
                     <a class="nav-link {% if request.endpoint == 'peminjaman_list' %}active{% endif %}" href="{{ url_for('peminjaman_list') }}" title="Peminjaman">
                         <i class="bi bi-arrow-left-right me-2"></i><span class="sidebar-text">Peminjaman</span>
                     </a>
@@ -112,6 +128,11 @@
                 <li class="nav-item">
                     <a class="nav-link {% if request.endpoint == 'perbaikan_list' %}active{% endif %}" href="{{ url_for('perbaikan_list') }}" title="Perbaikan">
                         <i class="bi bi-tools me-2"></i><span class="sidebar-text">Perbaikan</span>
+                    </a>
+                </li>
+                <li class="nav-item">
+                    <a class="nav-link {% if request.endpoint == 'stock_opname_page' %}active{% endif %}" href="{{ url_for('stock_opname_page') }}" title="Stock Opname">
+                        <i class="bi bi-clipboard-check me-2"></i><span class="sidebar-text">Stock Opname</span>
                     </a>
                 </li>
                 <li class="nav-item">
@@ -129,13 +150,18 @@
                 {% if session.get('role') in ['admin', 'kaprog'] %}
                 <li class="sidebar-section">Administrasi</li>
                 <li class="nav-item">
+                    <a class="nav-link {% if request.endpoint == 'akses_list' %}active{% endif %}" href="{{ url_for('akses_list') }}" title="Akses & Tamu">
+                        <i class="bi bi-shield-lock me-2"></i><span class="sidebar-text">Akses & Tamu</span>
+                    </a>
+                </li>
+                <li class="nav-item">
                     <a class="nav-link {% if request.endpoint == 'semester_list' %}active{% endif %}" href="{{ url_for('semester_list') }}" title="Semester & TA">
                         <i class="bi bi-calendar3 me-2"></i><span class="sidebar-text">Semester & TA</span>
                     </a>
                 </li>
                 <li class="nav-item">
-                    <a class="nav-link {% if request.endpoint == 'akses_list' %}active{% endif %}" href="{{ url_for('akses_list') }}" title="Akses & Tamu">
-                        <i class="bi bi-shield-lock me-2"></i><span class="sidebar-text">Akses & Tamu</span>
+                    <a class="nav-link {% if request.endpoint == 'notifikasi_page' %}active{% endif %}" href="{{ url_for('notifikasi_page') }}" title="Notifikasi Bot">
+                        <i class="bi bi-bell me-2"></i><span class="sidebar-text">Notifikasi</span>
                     </a>
                 </li>
                 {% endif %}
@@ -144,6 +170,11 @@
                 <li class="nav-item">
                     <a class="nav-link {% if request.endpoint == 'dapodik_settings' %}active{% endif %}" href="{{ url_for('dapodik_settings') }}" title="Server Dapodik">
                         <i class="bi bi-cloud-arrow-down me-2"></i><span class="sidebar-text">Server Dapodik</span>
+                    </a>
+                </li>
+                <li class="nav-item">
+                    <a class="nav-link {% if request.endpoint == 'backup_page' %}active{% endif %}" href="{{ url_for('backup_page') }}" title="Backup & Restore">
+                        <i class="bi bi-database-down me-2"></i><span class="sidebar-text">Backup DB</span>
                     </a>
                 </li>
                 {% endif %}
@@ -167,18 +198,22 @@
                     </button>
                     <span class="fw-semibold text-muted small d-none d-sm-inline">Sistem Inventaris & Peminjaman Lab TKJ</span>
                 </div>
-                <a href="{{ url_for('profil') }}" class="btn btn-light btn-sm border">
-                    <i class="bi bi-person-circle me-1 text-primary"></i>
+                <div class="d-flex align-items-center gap-2">
                     <span class="badge bg-light text-dark border d-none d-lg-inline">
                         <i class="bi bi-calendar3 me-1 text-primary"></i>{{ active_semester.label }}
                     </span>
-                    <span class="d-none d-md-inline">{{ session.get("nama_lengkap") }}</span>
-                    <span class="badge bg-primary text-uppercase ms-1">{{ session.get("role") }}</span>
-                </a>
+                    <a href="{{ url_for('profil') }}" class="btn btn-light btn-sm border">
+                        <i class="bi bi-person-circle me-1 text-primary"></i>
+                        <span class="d-none d-md-inline">{{ session.get("nama_lengkap") }}</span>
+                        <span class="badge bg-primary text-uppercase ms-1">{{ session.get("role") }}</span>
+                    </a>
+                </div>
             </header>
+    {% else %}
+    <div class="d-flex flex-column min-vh-100">
     {% endif %}
 
-            <main class="{% if session.get('user_id') %}container-fluid p-4 flex-grow-1{% else %}container py-4{% endif %}">
+            <main class="{% if session.get('user_id') %}container-fluid p-4 flex-grow-1{% else %}container py-4 flex-grow-1{% endif %}">
                 {% with messages = get_flashed_messages(with_categories=true) %}
                     {% if messages %}
                         {% for category, message in messages %}
@@ -193,8 +228,12 @@
                 {% block content %}{% endblock %}
             </main>
 
+            {{ render_footer() }}
+
     {% if session.get("user_id") %}
         </div>
+    </div>
+    {% else %}
     </div>
     {% endif %}
 

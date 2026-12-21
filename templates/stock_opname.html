@@ -1,0 +1,246 @@
+{% extends "base.html" %}
+{% block title %}Stock Opname Akhir Semester - NetLab TKJ{% endblock %}
+{% block content %}
+<style>
+    @media print {
+        nav, .no-print, .alert { display: none !important; }
+        body { background: #fff !important; }
+        .print-header { display: block !important; }
+        .card { box-shadow: none !important; border: 1px solid #ccc !important; }
+    }
+</style>
+
+<!-- Kop Berita Acara Print -->
+<div class="print-header d-none text-center border-bottom border-2 border-dark pb-2 mb-3">
+    <h5 class="fw-bold mb-0">{{ sekolah.nama if sekolah else 'SMK NEGERI LAB TKJ' }}</h5>
+    <div class="small">{{ sekolah.alamat_jalan if sekolah else '' }} {{ sekolah.kabupaten_kota if sekolah else '' }}</div>
+    <div class="fw-bold mt-1">BERITA ACARA STOCK OPNAME INVENTARIS LAB TKJ</div>
+    <div class="small">{{ selected_sem.label }}</div>
+</div>
+
+<div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2 no-print">
+    <div>
+        <h3 class="fw-bold mb-0"><i class="bi bi-clipboard-check me-2 text-primary"></i>Stock Opname Aset Lab</h3>
+        <small class="text-muted">Audit kondisi fisik perangkat akhir semester & penandaan aset Afkir.</small>
+    </div>
+    <div class="d-flex gap-2">
+        <a href="{{ url_for('stock_opname_export_csv', semester_kode=semester_kode) }}" class="btn btn-outline-success btn-sm">
+            <i class="bi bi-file-earmark-excel me-1"></i>Export CSV
+        </a>
+        <button type="button" onclick="window.print()" class="btn btn-dark btn-sm">
+            <i class="bi bi-printer me-1"></i>Cetak Berita Acara
+        </button>
+    </div>
+</div>
+
+<!-- Ringkasan Opname -->
+<div class="row g-2 mb-3">
+    <div class="col-6 col-md-2"><div class="card border-0 shadow-sm"><div class="card-body py-2"><div class="small text-muted">Aset Aktif</div><div class="fs-4 fw-bold">{{ rekap.total_aset_aktif }}</div></div></div></div>
+    <div class="col-6 col-md-2"><div class="card border-0 shadow-sm"><div class="card-body py-2"><div class="small text-muted">Sudah Diaudit</div><div class="fs-4 fw-bold text-primary">{{ rekap.sudah_audit }}</div></div></div></div>
+    <div class="col-6 col-md-2"><div class="card border-0 shadow-sm"><div class="card-body py-2"><div class="small text-muted">Fisik Baik</div><div class="fs-4 fw-bold text-success">{{ rekap.baik }}</div></div></div></div>
+    <div class="col-6 col-md-2"><div class="card border-0 shadow-sm"><div class="card-body py-2"><div class="small text-muted">Rusak Ringan</div><div class="fs-4 fw-bold text-warning">{{ rekap.rusak_ringan }}</div></div></div></div>
+    <div class="col-6 col-md-2"><div class="card border-0 shadow-sm"><div class="card-body py-2"><div class="small text-muted">Rusak Berat</div><div class="fs-4 fw-bold text-danger">{{ rekap.rusak_berat }}</div></div></div></div>
+    <div class="col-6 col-md-2"><div class="card border-0 shadow-sm"><div class="card-body py-2"><div class="small text-muted">Hilang / Afkir</div><div class="fs-4 fw-bold text-dark">{{ rekap.hilang_afkir }}</div></div></div></div>
+</div>
+
+<!-- Filter Semester, Kategori, Lokasi -->
+<div class="card border-0 shadow-sm mb-3 no-print">
+    <div class="card-body py-2">
+        <form method="GET" action="{{ url_for('stock_opname_page') }}" class="row g-2 align-items-end small">
+            <input type="hidden" name="tab" value="{{ tab }}">
+            <div class="col-md-4">
+                <label class="form-label mb-1">Periode Semester</label>
+                <select name="semester_kode" class="form-select form-select-sm">
+                    {% for s in semesters %}
+                    <option value="{{ s.kode }}" {% if semester_kode == s.kode %}selected{% endif %}>{{ s.label }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="col-md-3">
+                <label class="form-label mb-1">Kategori</label>
+                <select name="kategori" class="form-select form-select-sm">
+                    <option value="">Semua Kategori</option>
+                    {% for kat in kategori_list %}
+                    <option value="{{ kat }}" {% if kategori_filter == kat %}selected{% endif %}>{{ kat }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="col-md-3">
+                <label class="form-label mb-1">Lokasi Ruang</label>
+                <input type="text" name="lokasi" value="{{ lokasi_filter }}" class="form-control form-control-sm" placeholder="Lab TKJ 1...">
+            </div>
+            <div class="col-md-2">
+                <button type="submit" class="btn btn-primary btn-sm w-100">Tampilkan</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<ul class="nav nav-tabs mb-3 no-print">
+    <li class="nav-item">
+        <a class="nav-link {% if tab == 'audit' %}active fw-bold{% endif %}" href="{{ url_for('stock_opname_page', tab='audit', semester_kode=semester_kode, kategori=kategori_filter, lokasi=lokasi_filter) }}">
+            Lembar Audit Fisik ({{ items|length }})
+        </a>
+    </li>
+    <li class="nav-item">
+        <a class="nav-link {% if tab == 'riwayat' %}active fw-bold{% endif %}" href="{{ url_for('stock_opname_page', tab='riwayat', semester_kode=semester_kode, kategori=kategori_filter, lokasi=lokasi_filter) }}">
+            Log Berita Acara ({{ opname_logs|length }})
+        </a>
+    </li>
+</ul>
+
+{% if tab == 'audit' %}
+<form method="POST" action="{{ url_for('stock_opname_simpan') }}">
+    <input type="hidden" name="semester_kode" value="{{ semester_kode }}">
+
+    <div class="card border-0 shadow-sm mb-3 no-print">
+        <div class="card-body py-2 d-flex flex-wrap justify-content-between align-items-center gap-2 small">
+            <div class="d-flex flex-wrap align-items-center gap-3">
+                <input type="text" id="quickFilterOpname" class="form-control form-control-sm" style="width: 220px;" placeholder="Cari / Scan Kode Aset...">
+                <div class="form-check mb-0">
+                    <input class="form-check-input" type="checkbox" name="sync_master" value="1" id="chkSyncMaster" checked>
+                    <label class="form-check-label fw-semibold" for="chkSyncMaster">
+                        Otomatis perbarui kondisi & status Afkir di Master Barang
+                    </label>
+                </div>
+            </div>
+            <div class="d-flex gap-2">
+                <button type="button" id="btnCheckAllOpname" class="btn btn-outline-secondary btn-sm">Centang Semua Tampil</button>
+                <button type="submit" class="btn btn-success btn-sm">
+                    <i class="bi bi-save me-1"></i>Simpan Hasil Audit Tercentang
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <div class="card border-0 shadow-sm">
+        <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0 small" id="opnameTable">
+                <thead class="table-light">
+                    <tr>
+                        <th class="no-print" style="width: 34px;"><input type="checkbox" class="form-check-input" id="hdrCheckOpname"></th>
+                        <th>Barang & Status Sistem</th>
+                        <th>Kondisi Fisik Nyata</th>
+                        <th>Lokasi Aktual</th>
+                        <th>Catatan Audit</th>
+                        <th>Audit Terakhir</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for b in items %}
+                    {% set last_log = latest_opname_map.get(b.id) %}
+                    <tr class="opname-row" data-search="{{ (b.kode_aset ~ ' ' ~ b.nama_barang ~ ' ' ~ (b.lokasi_ruang or ''))|lower }}">
+                        <td class="no-print">
+                            <input type="hidden" name="barang_id" value="{{ b.id }}">
+                            <input type="checkbox" class="form-check-input chk-audit-item" name="audit_{{ b.id }}" value="1">
+                        </td>
+                        <td>
+                            <code>{{ b.kode_aset }}</code> <span class="badge bg-light text-dark border">{{ b.status }}</span>
+                            <div class="fw-semibold">{{ b.nama_barang }}</div>
+                            <div class="text-muted">Kondisi sistem: {{ b.kondisi }}</div>
+                        </td>
+                        <td>
+                            <select name="kondisi_{{ b.id }}" class="form-select form-select-sm sel-opname-kondisi">
+                                {% set cur_k = last_log.kondisi_fisik if last_log else b.kondisi %}
+                                <option value="Baik" {% if cur_k == 'Baik' %}selected{% endif %}>Baik</option>
+                                <option value="Rusak Ringan" {% if cur_k == 'Rusak Ringan' %}selected{% endif %}>Rusak Ringan</option>
+                                <option value="Rusak Berat" {% if cur_k == 'Rusak Berat' %}selected{% endif %}>Rusak Berat</option>
+                                <option value="Hilang" {% if cur_k == 'Hilang' %}selected{% endif %}>Hilang (Afkir)</option>
+                                <option value="Afkir" {% if cur_k == 'Afkir' %}selected{% endif %}>Afkir / Dihapusbukukan</option>
+                            </select>
+                        </td>
+                        <td>
+                            <input type="text" name="lokasi_{{ b.id }}" class="form-control form-control-sm inp-opname-lokasi"
+                                   value="{{ last_log.lokasi_aktual if last_log else (b.lokasi_ruang or '') }}">
+                        </td>
+                        <td>
+                            <input type="text" name="catatan_{{ b.id }}" class="form-control form-control-sm inp-opname-catatan"
+                                   value="{{ last_log.catatan if last_log else '' }}" placeholder="Keterangan fisik...">
+                        </td>
+                        <td>
+                            {% if last_log %}
+                                <span class="badge bg-success">Sudah ({{ last_log.tanggal_opname.strftime('%d/%m') }})</span>
+                                <div class="text-muted" style="font-size: 11px;">{{ last_log.petugas }}</div>
+                            {% else %}
+                                <span class="badge bg-secondary">Belum</span>
+                            {% endif %}
+                        </td>
+                    </tr>
+                    {% else %}
+                    <tr><td colspan="6" class="text-center text-muted py-4">Tidak ada aset aktif untuk diaudit.</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</form>
+{% else %}
+<div class="card border-0 shadow-sm">
+    <div class="table-responsive">
+        <table class="table table-sm table-hover mb-0 small">
+            <thead class="table-light">
+                <tr><th>Waktu</th><th>Barang</th><th>Sistem</th><th>Fisik</th><th>Lokasi</th><th>Catatan</th><th>Petugas</th></tr>
+            </thead>
+            <tbody>
+                {% for l in opname_logs %}
+                <tr>
+                    <td>{{ l.tanggal_opname.strftime('%d/%m/%Y %H:%M') }}</td>
+                    <td><code>{{ l.barang.kode_aset }}</code> {{ l.barang.nama_barang }}</td>
+                    <td>{{ l.kondisi_sistem }} ({{ l.status_sistem }})</td>
+                    <td><span class="badge {% if l.kondisi_fisik == 'Baik' %}bg-success{% elif l.kondisi_fisik == 'Rusak Ringan' %}bg-warning text-dark{% else %}bg-danger{% endif %}">{{ l.kondisi_fisik }}</span></td>
+                    <td>{{ l.lokasi_aktual or '-' }}</td>
+                    <td>{{ l.catatan or '-' }}</td>
+                    <td>{{ l.petugas }}</td>
+                </tr>
+                {% else %}
+                <tr><td colspan="7" class="text-center text-muted py-4">Belum ada log Stock Opname pada semester ini.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+<script>
+    const filterBox = document.getElementById("quickFilterOpname");
+    const opnameRows = Array.from(document.querySelectorAll(".opname-row"));
+    const hdrCheck = document.getElementById("hdrCheckOpname");
+    const btnCheckAll = document.getElementById("btnCheckAllOpname");
+
+    if (filterBox) {
+        filterBox.addEventListener("input", () => {
+            const kw = filterBox.value.trim().toLowerCase();
+            opnameRows.forEach((row) => {
+                row.style.display = row.dataset.search.includes(kw) ? "" : "none";
+            });
+        });
+    }
+
+    // Otomatis centang baris jika petugas mengubah dropdown kondisi atau mengetik catatan
+    opnameRows.forEach((row) => {
+        const chk = row.querySelector(".chk-audit-item");
+        row.querySelectorAll(".sel-opname-kondisi, .inp-opname-lokasi, .inp-opname-catatan").forEach((el) => {
+            el.addEventListener("change", () => { chk.checked = true; });
+            el.addEventListener("input", () => { chk.checked = true; });
+        });
+    });
+
+    function toggleVisibleChecks(forceState = null) {
+        opnameRows.forEach((row) => {
+            if (row.style.display !== "none") {
+                const chk = row.querySelector(".chk-audit-item");
+                chk.checked = forceState !== null ? forceState : !chk.checked;
+            }
+        });
+    }
+
+    if (hdrCheck) {
+        hdrCheck.addEventListener("change", () => toggleVisibleChecks(hdrCheck.checked));
+    }
+    if (btnCheckAll) {
+        btnCheckAll.addEventListener("click", () => toggleVisibleChecks(true));
+    }
+</script>
+{% endblock %}

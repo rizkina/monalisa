@@ -155,6 +155,24 @@
                         <option value="Rusak Berat">Rusak Berat / Afkir</option>
                     </select>
                 </div>
+                <hr class="my-2">
+                <div class="mb-2">
+                    <label class="form-label fw-semibold text-primary">Pakai Sparepart / Bahan Lab? (Opsional)</label>
+                    <div class="row g-2">
+                        <div class="col-8">
+                            <select name="bahan_id" class="form-select form-select-sm">
+                                <option value="">-- Tidak memakai sparepart --</option>
+                                {% for bh in bahan_tersedia %}
+                                <option value="{{ bh.id }}">{{ bh.nama_bahan }} (Stok: {{ fmt_qty(bh.stok_tersedia) }} {{ bh.satuan }})</option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                        <div class="col-4">
+                            <input type="number" step="0.1" min="0" name="jumlah_bahan" class="form-control form-control-sm" placeholder="Jml (mis: 1)">
+                        </div>
+                    </div>
+                    <div class="form-text">Jika dipilih, stok bahan otomatis berkurang dan tercatat di riwayat sparepart perangkat ini.</div>
+                </div>
             </div>
             <div class="modal-footer">
                 <button type="button" class="btn btn-light btn-sm" data-bs-dismiss="modal">Batal</button>

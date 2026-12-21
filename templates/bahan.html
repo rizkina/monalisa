@@ -1,0 +1,444 @@
+{% extends "base.html" %}
+{% block title %}Bahan Habis Pakai & Sparepart - NetLab TKJ{% endblock %}
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+    <div>
+        <h3 class="fw-bold mb-0"><i class="bi bi-boxes me-2 text-primary"></i>Bahan Praktik & Sparepart Lab</h3>
+        <small class="text-muted">Catat stok masuk kabel UTP/RJ45/RAM, pemakaian praktik siswa, dan penggantian komponen PC.</small>
+    </div>
+    <div class="d-flex gap-2">
+        <a href="{{ url_for('bahan_export_csv', semester_kode=semester_kode) }}" class="btn btn-outline-success btn-sm">
+            <i class="bi bi-file-earmark-excel me-1"></i>Export Log Mutasi
+        </a>
+        <button type="button" class="btn btn-primary btn-sm" data-bs-toggle="modal" data-bs-target="#modalTambahBahan">
+            <i class="bi bi-plus-lg me-1"></i>Tambah Jenis Bahan
+        </button>
+    </div>
+</div>
+
+{% if menipis_count > 0 %}
+<div class="alert alert-danger py-2 small d-flex justify-content-between align-items-center">
+    <span><i class="bi bi-exclamation-triangle-fill me-1"></i>Ada <strong>{{ menipis_count }}</strong> bahan dengan stok menipis (&le; batas minimum).</span>
+    <a href="{{ url_for('bahan_list', menipis='1') }}" class="btn btn-danger btn-sm">Lihat yang Menipis</a>
+</div>
+{% endif %}
+
+<ul class="nav nav-tabs mb-3">
+    <li class="nav-item">
+        <a class="nav-link {% if tab == 'daftar' %}active fw-bold{% endif %}" href="{{ url_for('bahan_list', tab='daftar') }}">
+            Daftar Stok Bahan ({{ bahan_items|length }})
+        </a>
+    </li>
+    <li class="nav-item">
+        <a class="nav-link {% if tab == 'riwayat' %}active fw-bold{% endif %}" href="{{ url_for('bahan_list', tab='riwayat', semester_kode=semester_kode) }}">
+            Riwayat Mutasi & Pemakaian ({{ mutasi_logs|length }})
+        </a>
+    </li>
+</ul>
+
+<!-- Filter -->
+<div class="card border-0 shadow-sm mb-3">
+    <div class="card-body py-2">
+        <form method="GET" action="{{ url_for('bahan_list') }}" class="row g-2 align-items-center small">
+            <input type="hidden" name="tab" value="{{ tab }}">
+            <div class="col-md-5">
+                <input type="text" name="q" value="{{ q }}" class="form-control form-control-sm" placeholder="Cari nama bahan, kode, siswa, atau perangkat...">
+            </div>
+            {% if tab == 'daftar' %}
+            <div class="col-md-4">
+                <select name="kategori" class="form-select form-select-sm">
+                    <option value="">Semua Kategori Bahan</option>
+                    {% for kat in kategori_bahan %}
+                    <option value="{{ kat }}" {% if kategori_filter == kat %}selected{% endif %}>{{ kat }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            {% else %}
+            <div class="col-md-4">
+                <select name="semester_kode" class="form-select form-select-sm">
+                    <option value="all" {% if semester_kode == 'all' %}selected{% endif %}>Semua Semester</option>
+                    {% for s in semesters %}
+                    <option value="{{ s.kode }}" {% if semester_kode == s.kode %}selected{% endif %}>{{ s.label }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            {% endif %}
+            <div class="col-md-3 d-flex gap-1">
+                <button type="submit" class="btn btn-primary btn-sm w-100">Filter</button>
+                <a href="{{ url_for('bahan_list', tab=tab) }}" class="btn btn-outline-secondary btn-sm">Reset</a>
+            </div>
+        </form>
+    </div>
+</div>
+
+{% if tab == 'daftar' %}
+<div class="card border-0 shadow-sm">
+    <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0 small">
+            <thead class="table-light">
+                <tr>
+                    <th>Kode & Nama Bahan</th>
+                    <th>Kategori</th>
+                    <th>Lokasi</th>
+                    <th class="text-center">Stok Tersedia</th>
+                    <th class="text-end">Transaksi Cepat & Edit</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for b in bahan_items %}
+                {% set is_low = b.stok_tersedia <= b.stok_minimum %}
+                <tr>
+                    <td>
+                        <code>{{ b.kode_bahan }}</code>
+                        <div class="fw-semibold">{{ b.nama_bahan }}</div>
+                        {% if b.keterangan %}<div class="text-muted">{{ b.keterangan }}</div>{% endif %}
+                    </td>
+                    <td>{{ b.kategori }}</td>
+                    <td>{{ b.lokasi_simpan or '-' }}</td>
+                    <td class="text-center">
+                        <span class="fs-6 fw-bold {% if is_low %}text-danger{% else %}text-success{% endif %}">
+                            {{ fmt_qty(b.stok_tersedia) }}
+                        </span>
+                        <span class="text-muted">{{ b.satuan }}</span>
+                        {% if is_low %}
+                        <div><span class="badge bg-danger">Stok Menipis (Min: {{ fmt_qty(b.stok_minimum) }})</span></div>
+                        {% endif %}
+                    </td>
+                    <td class="text-end text-nowrap">
+                        <button type="button" class="btn btn-outline-success btn-sm btn-mutasi"
+                                data-id="{{ b.id }}" data-nama="{{ b.nama_bahan }}" data-satuan="{{ b.satuan }}" data-stok="{{ fmt_qty(b.stok_tersedia) }}" data-mode="MASUK"
+                                data-bs-toggle="modal" data-bs-target="#modalMutasi" title="Stok Masuk / Opname">
+                            + Masuk
+                        </button>
+                        <button type="button" class="btn btn-outline-info btn-sm btn-mutasi"
+                                data-id="{{ b.id }}" data-nama="{{ b.nama_bahan }}" data-satuan="{{ b.satuan }}" data-stok="{{ fmt_qty(b.stok_tersedia) }}" data-mode="OPNAME"
+                                data-bs-toggle="modal" data-bs-target="#modalMutasi" title="Stock Opname">
+                            Opname
+                        </button>
+                        <button type="button" class="btn btn-outline-primary btn-sm btn-mutasi"
+                                data-id="{{ b.id }}" data-nama="{{ b.nama_bahan }}" data-satuan="{{ b.satuan }}" data-stok="{{ fmt_qty(b.stok_tersedia) }}" data-mode="KELUAR_PRAKTIK"
+                                data-bs-toggle="modal" data-bs-target="#modalMutasi" title="Dipakai Praktik Siswa/Guru">
+                            Praktik
+                        </button>
+                        <button type="button" class="btn btn-outline-warning btn-sm btn-mutasi text-dark"
+                                data-id="{{ b.id }}" data-nama="{{ b.nama_bahan }}" data-satuan="{{ b.satuan }}" data-stok="{{ fmt_qty(b.stok_tersedia) }}" data-mode="KELUAR_PERBAIKAN"
+                                data-bs-toggle="modal" data-bs-target="#modalMutasi" title="Dipakai Perbaikan Perangkat">
+                            Perbaikan
+                        </button>
+                        <button type="button" class="btn btn-outline-secondary btn-sm btn-edit-bahan"
+                                data-action="{{ url_for('bahan_edit', bahan_id=b.id) }}"
+                                data-kode="{{ b.kode_bahan }}"
+                                data-nama="{{ b.nama_bahan }}"
+                                data-kategori="{{ b.kategori }}"
+                                data-satuan="{{ b.satuan }}"
+                                data-min="{{ fmt_qty(b.stok_minimum) }}"
+                                data-lokasi="{{ b.lokasi_simpan or '' }}"
+                                data-ket="{{ b.keterangan or '' }}"
+                                data-bs-toggle="modal" data-bs-target="#modalEditBahan" title="Edit Info">
+                            <i class="bi bi-pencil"></i>
+                        </button>
+                    </td>
+                </tr>
+                {% else %}
+                <tr>
+                    <td colspan="5" class="text-center text-muted py-5">
+                        Belum ada data bahan habis pakai. Klik <strong>Tambah Jenis Bahan</strong> (misal Kabel UTP Cat6 atau RAM DDR4 8GB).
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% else %}
+<div class="card border-0 shadow-sm">
+    <div class="table-responsive">
+        <table class="table table-sm table-hover align-middle mb-0 small">
+            <thead class="table-light">
+                <tr><th>Waktu</th><th>Bahan</th><th>Mutasi</th><th>Jumlah & Sisa</th><th>Penerima / Perangkat</th><th>Keperluan</th><th>Petugas</th></tr>
+            </thead>
+            <tbody>
+                {% for m in mutasi_logs %}
+                <tr>
+                    <td class="text-muted">{{ m.tanggal.strftime('%d/%m/%Y %H:%M') }}</td>
+                    <td><code>{{ m.bahan.kode_bahan }}</code><div class="fw-semibold">{{ m.bahan.nama_bahan }}</div></td>
+                    <td>
+                        <span class="badge {% if m.jenis_mutasi == 'MASUK' %}bg-success{% elif m.jenis_mutasi == 'OPNAME' %}bg-info text-dark{% elif m.jenis_mutasi == 'KELUAR_PRAKTIK' %}bg-primary{% else %}bg-warning text-dark{% endif %}">
+                            {{ m.jenis_mutasi }}
+                        </span>
+                    </td>
+                    <td>
+                        <strong>{{ fmt_qty(m.jumlah) }} {{ m.bahan.satuan }}</strong>
+                        <div class="text-muted" style="font-size: 11px;">{{ fmt_qty(m.stok_sebelum) }} &rarr; {{ fmt_qty(m.stok_sesudah) }}</div>
+                    </td>
+                    <td class="fw-semibold">{{ m.penerima_snapshot or '-' }}</td>
+                    <td>{{ m.keperluan }}</td>
+                    <td>{{ m.petugas }}</td>
+                </tr>
+                {% else %}
+                <tr><td colspan="7" class="text-center text-muted py-4">Belum ada mutasi bahan pada periode ini.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endif %}
+
+<!-- Modal Tambah Jenis Bahan -->
+<div class="modal fade" id="modalTambahBahan" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog">
+        <form method="POST" action="{{ url_for('bahan_tambah') }}" class="modal-content bg-white">
+            <div class="modal-header">
+                <h6 class="modal-title fw-bold">Tambah Jenis Bahan / Sparepart</h6>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body small">
+                <div class="row g-2 mb-2">
+                    <div class="col-5">
+                        <label class="form-label">Kode Bahan *</label>
+                        <input type="text" name="kode_bahan" class="form-control form-control-sm" placeholder="BHN-UTP-C6" required>
+                    </div>
+                    <div class="col-7">
+                        <label class="form-label">Nama Bahan *</label>
+                        <input type="text" name="nama_bahan" class="form-control form-control-sm" placeholder="Kabel UTP Cat6" required>
+                    </div>
+                </div>
+                <div class="row g-2 mb-2">
+                    <div class="col-7">
+                        <label class="form-label">Kategori</label>
+                        <select name="kategori" class="form-select form-select-sm">
+                            {% for kat in kategori_bahan %}<option value="{{ kat }}">{{ kat }}</option>{% endfor %}
+                        </select>
+                    </div>
+                    <div class="col-5">
+                        <label class="form-label">Satuan *</label>
+                        <input type="text" name="satuan" class="form-control form-control-sm" placeholder="meter / pcs / unit" value="pcs" required>
+                    </div>
+                </div>
+                <div class="row g-2 mb-2">
+                    <div class="col-4">
+                        <label class="form-label">Stok Awal</label>
+                        <input type="number" step="0.1" min="0" name="stok_awal" class="form-control form-control-sm" value="0">
+                    </div>
+                    <div class="col-4">
+                        <label class="form-label">Batas Minimum</label>
+                        <input type="number" step="0.1" min="0" name="stok_minimum" class="form-control form-control-sm" value="5">
+                    </div>
+                    <div class="col-4">
+                        <label class="form-label">Lokasi Simpan</label>
+                        <input type="text" name="lokasi_simpan" class="form-control form-control-sm" value="Lemari Lab 1">
+                    </div>
+                </div>
+                <div class="mb-2">
+                    <label class="form-label">Keterangan</label>
+                    <input type="text" name="keterangan" class="form-control form-control-sm" placeholder="Belden / Kingston DDR4...">
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="submit" class="btn btn-primary btn-sm">Simpan Bahan</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- Modal Mutasi Stok Tunggal (Masuk / Opname / Praktik / Perbaikan) -->
+<div class="modal fade" id="modalMutasi" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog">
+        <form method="POST" action="{{ url_for('bahan_mutasi') }}" class="modal-content bg-white">
+            <div class="modal-header">
+                <h6 class="modal-title fw-bold" id="mutasiTitle">Catat Mutasi Bahan</h6>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body small">
+                <input type="hidden" name="bahan_id" id="mBahanId">
+                <div class="alert alert-light border py-2 mb-2" id="mInfoBox"></div>
+
+                <div class="row g-2 mb-2">
+                    <div class="col-6">
+                        <label class="form-label fw-semibold">Jenis Transaksi</label>
+                        <select name="jenis_mutasi" id="mJenis" class="form-select form-select-sm">
+                            <option value="MASUK">Stok Masuk / Pengadaan</option>
+                            <option value="OPNAME">Stock Opname (Set Stok Aktual)</option>
+                            <option value="KELUAR_PRAKTIK">Dipakai Praktik (Siswa/Guru)</option>
+                            <option value="KELUAR_PERBAIKAN">Dipakai Perbaikan Perangkat</option>
+                        </select>
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label fw-semibold" id="mJumlahLabel">Jumlah *</label>
+                        <input type="number" step="0.1" min="0" name="jumlah" id="mJumlah" class="form-control form-control-sm" required>
+                    </div>
+                </div>
+
+                <!-- Box Praktik (Siswa/Guru Dapodik) -->
+                <div id="boxPraktik" class="d-none border rounded p-2 mb-2 bg-light">
+                    <div class="row g-2 mb-2">
+                        <div class="col-5">
+                            <label class="form-label mb-1">Pemakai</label>
+                            <select name="pemakai_tipe" id="mPemakaiTipe" class="form-select form-select-sm">
+                                <option value="siswa">Siswa (Dapodik)</option>
+                                <option value="guru">Guru / Tendik</option>
+                            </select>
+                        </div>
+                        <div class="col-7">
+                            <label class="form-label mb-1">Cari Nama (Joko, dll.)</label>
+                            <input type="text" id="mSearchPemakai" class="form-control form-control-sm" placeholder="Ketik nama...">
+                        </div>
+                    </div>
+                    <select name="pemakai_id" id="mSelectPemakai" class="form-select form-select-sm mb-2" size="3"></select>
+                    <input type="text" name="penerima_manual" class="form-control form-control-sm" placeholder="Atau tulis manual jika per kelas (misal: Kelas X TJKT 1)">
+                </div>
+
+                <!-- Box Perbaikan Perangkat (Pilih Barang, misal Komputer 001) -->
+                <div id="boxPerbaikan" class="d-none border rounded p-2 mb-2 bg-light">
+                    <label class="form-label fw-semibold mb-1">Pilih Perangkat Target *</label>
+                    <input type="text" id="mFilterBarang" class="form-control form-control-sm mb-1" placeholder="Filter Komputer 001 / TKJ-PC-01...">
+                    <select name="barang_id" id="mSelectBarang" class="form-select form-select-sm" size="4">
+                        {% for br in barang_aktif %}
+                        <option value="{{ br.id }}">{{ br.kode_aset }} — {{ br.nama_barang }} ({{ br.lokasi_ruang or '-' }})</option>
+                        {% endfor %}
+                    </select>
+                </div>
+
+                <div class="mb-2">
+                    <label class="form-label fw-semibold">Keperluan / Keterangan *</label>
+                    <input type="text" name="keperluan" id="mKeperluan" class="form-control form-control-sm"
+                           placeholder="Misal: Praktik Crimping / Ganti RAM Komputer 001" required maxlength="255">
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-light btn-sm" data-bs-dismiss="modal">Batal</button>
+                <button type="submit" class="btn btn-primary btn-sm">Simpan Mutasi</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- Modal Edit Info Bahan -->
+<div class="modal fade" id="modalEditBahan" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog">
+        <form method="POST" action="" id="formEditBahan" class="modal-content bg-white">
+            <div class="modal-header">
+                <h6 class="modal-title fw-bold">Edit Bahan: <code id="ebKode"></code></h6>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body small">
+                <div class="mb-2">
+                    <label class="form-label">Nama Bahan *</label>
+                    <input type="text" name="nama_bahan" id="ebNama" class="form-control form-control-sm" required>
+                </div>
+                <div class="row g-2 mb-2">
+                    <div class="col-7">
+                        <label class="form-label">Kategori</label>
+                        <select name="kategori" id="ebKategori" class="form-select form-select-sm">
+                            {% for kat in kategori_bahan %}<option value="{{ kat }}">{{ kat }}</option>{% endfor %}
+                        </select>
+                    </div>
+                    <div class="col-5">
+                        <label class="form-label">Satuan *</label>
+                        <input type="text" name="satuan" id="ebSatuan" class="form-control form-control-sm" required>
+                    </div>
+                </div>
+                <div class="row g-2 mb-2">
+                    <div class="col-5">
+                        <label class="form-label">Batas Minimum</label>
+                        <input type="number" step="0.1" min="0" name="stok_minimum" id="ebMin" class="form-control form-control-sm">
+                    </div>
+                    <div class="col-7">
+                        <label class="form-label">Lokasi Simpan</label>
+                        <input type="text" name="lokasi_simpan" id="ebLokasi" class="form-control form-control-sm">
+                    </div>
+                </div>
+                <div class="mb-2">
+                    <label class="form-label">Keterangan</label>
+                    <input type="text" name="keterangan" id="ebKet" class="form-control form-control-sm">
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="submit" class="btn btn-primary btn-sm">Simpan</button>
+            </div>
+        </form>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+    const mJenis = document.getElementById("mJenis");
+    const mJumlahLabel = document.getElementById("mJumlahLabel");
+    const boxPraktik = document.getElementById("boxPraktik");
+    const boxPerbaikan = document.getElementById("boxPerbaikan");
+    const mPemakaiTipe = document.getElementById("mPemakaiTipe");
+    const mSearchPemakai = document.getElementById("mSearchPemakai");
+    const mSelectPemakai = document.getElementById("mSelectPemakai");
+    let timerBahan = null;
+
+    function syncMutasiFormMode() {
+        const mode = mJenis.value;
+        boxPraktik.classList.toggle("d-none", mode !== "KELUAR_PRAKTIK");
+        boxPerbaikan.classList.toggle("d-none", mode !== "KELUAR_PERBAIKAN");
+
+        if (mode === "OPNAME") {
+            mJumlahLabel.textContent = "Stok Fisik Aktual *";
+        } else if (mode === "MASUK") {
+            mJumlahLabel.textContent = "Jumlah Masuk *";
+        } else {
+            mJumlahLabel.textContent = "Jumlah Dipakai *";
+        }
+    }
+
+    async function loadPemakaiBahan() {
+        const url = `{{ url_for('api_peminjam') }}?tipe=${encodeURIComponent(mPemakaiTipe.value)}&q=${encodeURIComponent(mSearchPemakai.value.trim())}`;
+        try {
+            const resp = await fetch(url);
+            const list = await resp.json();
+            mSelectPemakai.innerHTML = "";
+            list.forEach((item) => mSelectPemakai.add(new Option(item.label, item.id)));
+        } catch (e) {}
+    }
+
+    mJenis.addEventListener("change", syncMutasiFormMode);
+    mPemakaiTipe.addEventListener("change", loadPemakaiBahan);
+    mSearchPemakai.addEventListener("input", () => {
+        clearTimeout(timerBahan);
+        timerBahan = setTimeout(loadPemakaiBahan, 250);
+    });
+
+    // Filter perangkat target (Komputer 001, dll.)
+    const mFilterBarang = document.getElementById("mFilterBarang");
+    const mSelectBarang = document.getElementById("mSelectBarang");
+    const allBrOpts = Array.from(mSelectBarang.options).map((o) => ({ value: o.value, text: o.text }));
+    mFilterBarang.addEventListener("input", () => {
+        const kw = mFilterBarang.value.toLowerCase();
+        mSelectBarang.innerHTML = "";
+        allBrOpts.filter((o) => o.text.toLowerCase().includes(kw)).forEach((o) => mSelectBarang.add(new Option(o.text, o.value)));
+    });
+
+    // Buka modal mutasi dari tombol baris
+    document.querySelectorAll(".btn-mutasi").forEach((btn) => {
+        btn.addEventListener("click", () => {
+            document.getElementById("mBahanId").value = btn.dataset.id;
+            document.getElementById("mInfoBox").innerHTML =
+                `<strong>${btn.dataset.nama}</strong> &bull; Stok saat ini: <code>${btn.dataset.stok} ${btn.dataset.satuan}</code>`;
+            mJenis.value = btn.dataset.mode;
+            document.getElementById("mJumlah").value = "";
+            document.getElementById("mKeperluan").value = "";
+            syncMutasiFormMode();
+            if (btn.dataset.mode === "KELUAR_PRAKTIK") loadPemakaiBahan();
+        });
+    });
+
+    // Modal edit info bahan
+    document.querySelectorAll(".btn-edit-bahan").forEach((btn) => {
+        btn.addEventListener("click", () => {
+            document.getElementById("formEditBahan").action = btn.dataset.action;
+            document.getElementById("ebKode").textContent = btn.dataset.kode;
+            document.getElementById("ebNama").value = btn.dataset.nama;
+            document.getElementById("ebKategori").value = btn.dataset.kategori;
+            document.getElementById("ebSatuan").value = btn.dataset.satuan;
+            document.getElementById("ebMin").value = btn.dataset.min;
+            document.getElementById("ebLokasi").value = btn.dataset.lokasi;
+            document.getElementById("ebKet").value = btn.dataset.ket;
+        });
+    });
+</script>
+{% endblock %}

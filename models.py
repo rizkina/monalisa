@@ -134,6 +134,8 @@ class Barang(db.Model):
     lokasi_ruang = db.Column(db.String(100), default="Lab TKJ 1")
     kondisi = db.Column(db.String(30), nullable=False, default="Baik")         # Baik, Rusak Ringan, Rusak Berat
     status = db.Column(db.String(30), nullable=False, default="Tersedia")      # Tersedia, Dipinjam, Perbaikan
+    alasan_afkir = db.Column(db.String(255), nullable=True)
+    tanggal_afkir = db.Column(db.DateTime, nullable=True)
     created_at = db.Column(db.DateTime, default=utc_now)
 
     peminjaman_list = db.relationship("Peminjaman", backref="barang", lazy=True)
@@ -258,4 +260,91 @@ class RiwayatRombelSiswa(db.Model):
     nama_rombel = db.Column(db.String(50), nullable=False)
     tingkat = db.Column(db.String(30))
     jurusan = db.Column(db.String(150))
+    updated_at = db.Column(db.DateTime, default=utc_now, onupdate=utc_now)
+
+class StockOpname(db.Model):
+    """Catatan audit fisik aset tetap lab TKJ per semester."""
+    __tablename__ = "stock_opname"
+
+    id = db.Column(db.Integer, primary_key=True)
+    semester_kode = db.Column(db.String(10), nullable=False, index=True)
+    semester_label = db.Column(db.String(60))
+    barang_id = db.Column(db.Integer, db.ForeignKey("barang.id"), nullable=False, index=True)
+    status_sistem = db.Column(db.String(30), nullable=False)
+    kondisi_sistem = db.Column(db.String(30), nullable=False)
+    kondisi_fisik = db.Column(db.String(30), nullable=False)  # Baik, Rusak Ringan, Rusak Berat, Hilang, Afkir
+    lokasi_aktual = db.Column(db.String(100))
+    catatan = db.Column(db.String(255))
+    petugas = db.Column(db.String(150), nullable=False)
+    tanggal_opname = db.Column(db.DateTime, default=utc_now, nullable=False, index=True)
+
+    barang = db.relationship("Barang", lazy=True)
+
+
+class Bahan(db.Model):
+    """Master Bahan Habis Pakai & Sparepart Lab (Kabel UTP, RJ45, RAM, SSD, Thermal Paste)."""
+    __tablename__ = "bahan"
+
+    id = db.Column(db.Integer, primary_key=True)
+    kode_bahan = db.Column(db.String(50), unique=True, nullable=False, index=True)
+    nama_bahan = db.Column(db.String(150), nullable=False)
+    kategori = db.Column(db.String(50), nullable=False, default="Bahan Praktik")
+    satuan = db.Column(db.String(20), nullable=False, default="pcs")  # meter, pcs, unit, box, roll
+    stok_tersedia = db.Column(db.Float, nullable=False, default=0.0)
+    stok_minimum = db.Column(db.Float, nullable=False, default=5.0)
+    lokasi_simpan = db.Column(db.String(100), default="Lemari Alat Lab 1")
+    keterangan = db.Column(db.String(255))
+    created_at = db.Column(db.DateTime, default=utc_now)
+
+
+class MutasiBahan(db.Model):
+    """Log stok masuk, opname, pemakaian praktik siswa/guru, dan pemakaian perbaikan perangkat."""
+    __tablename__ = "mutasi_bahan"
+
+    id = db.Column(db.Integer, primary_key=True)
+    bahan_id = db.Column(db.Integer, db.ForeignKey("bahan.id"), nullable=False, index=True)
+    jenis_mutasi = db.Column(db.String(30), nullable=False, index=True)  # MASUK, KELUAR_PRAKTIK, KELUAR_PERBAIKAN, OPNAME
+    jumlah = db.Column(db.Float, nullable=False)
+    stok_sebelum = db.Column(db.Float, nullable=False)
+    stok_sesudah = db.Column(db.Float, nullable=False)
+
+    siswa_id = db.Column(db.Integer, db.ForeignKey("peserta_didik.id"), nullable=True)
+    guru_id = db.Column(db.Integer, db.ForeignKey("gtk.id"), nullable=True)
+    barang_id = db.Column(db.Integer, db.ForeignKey("barang.id"), nullable=True, index=True)
+    perbaikan_id = db.Column(db.Integer, db.ForeignKey("perbaikan.id"), nullable=True, index=True)
+
+    penerima_snapshot = db.Column(db.String(150))  # Contoh: "Joko (X TJKT 1)" atau "Komputer 001 (TKJ-PC-01)"
+    keperluan = db.Column(db.String(255), nullable=False)
+    semester_kode = db.Column(db.String(10), index=True)
+    semester_label = db.Column(db.String(60))
+    petugas = db.Column(db.String(150), nullable=False)
+    tanggal = db.Column(db.DateTime, default=utc_now, nullable=False, index=True)
+
+    bahan = db.relationship("Bahan", lazy=True)
+    siswa = db.relationship("PesertaDidik", lazy=True)
+    guru = db.relationship("Gtk", lazy=True)
+    barang = db.relationship("Barang", lazy=True)
+    perbaikan = db.relationship("Perbaikan", lazy=True)
+
+class NotifConfig(db.Model):
+    """Konfigurasi Notifikasi Telegram Bot & Webhook / WhatsApp Gateway."""
+    __tablename__ = "notif_config"
+
+    id = db.Column(db.Integer, primary_key=True)
+    telegram_enabled = db.Column(db.Boolean, nullable=False, default=False)
+    telegram_bot_token = db.Column(db.String(255), nullable=False, default="")
+    telegram_chat_id = db.Column(db.String(100), nullable=False, default="")
+
+    webhook_enabled = db.Column(db.Boolean, nullable=False, default=False)
+    webhook_url = db.Column(db.String(255), nullable=False, default="")
+    webhook_token = db.Column(db.String(255), nullable=False, default="")
+    webhook_target = db.Column(db.String(100), nullable=False, default="")
+
+    notify_on_borrow = db.Column(db.Boolean, nullable=False, default=False)
+    notify_on_damage = db.Column(db.Boolean, nullable=False, default=True)
+    notify_on_low_stock = db.Column(db.Boolean, nullable=False, default=True)
+    overdue_hours = db.Column(db.Integer, nullable=False, default=8)
+
+    last_sent_at = db.Column(db.DateTime, nullable=True)
+    last_sent_status = db.Column(db.String(255), nullable=True)
     updated_at = db.Column(db.DateTime, default=utc_now, onupdate=utc_now)

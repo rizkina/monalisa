@@ -5,3 +5,5 @@ requests>=2.32
 PyMySQL>=1.1
 cryptography>=43.0
 psycopg[binary]>=3.2
+waitress>=3.0
+gunicorn>=22.0; sys_platform != "win32"

@@ -1,31 +1,36 @@
-# app.py
-# Catatan CS50 AI Policy: Struktur aplikasi Flask NetLab TKJ (RBAC multi-role,
-# sinkronisasi Dapodik, inventaris massal/CSV, QR scan, semester tracking, dan pelaporan) dibangun bersama AI.
-# app.py
-# CS50 AI Policy Note: The structure of the TKJ NetLab Flask application (multi-role RBAC,
-# Dapodik synchronization, bulk inventory/CSV, QR code scanning, semester tracking, and reporting) was developed in collaboration with AI.
-
 import csv
 import io, os
 from datetime import date, datetime, timedelta
 from functools import wraps
 
-from flask import Flask, render_template, request, redirect, url_for, session, flash, jsonify, Response
+from flask import Flask, render_template, request, redirect, url_for, session, flash, jsonify, Response, send_file
+from backup_manager import (
+    create_backup, list_backups, resolve_backup_path,
+    restore_from_file, restore_from_stream, reset_database_data
+)
 from sqlalchemy import inspect, text
 from sqlalchemy.orm import joinedload
 from werkzeug.security import generate_password_hash, check_password_hash
+from werkzeug.middleware.proxy_fix import ProxyFix
 
 from config import Config
 from dapodik_sync import sync_all_dapodik, test_dapodik_connection, normalize_server_url, sync_semester_from_dapodik
 from models import (
     db, User, Sekolah, Rombel, Gtk, PesertaDidik,
     Barang, Peminjaman, Perbaikan, DapodikConfig, KategoriBarang,
-    Tamu, RoleDelegasi, AkunPortal, Semester, RiwayatRombelSiswa, utc_now
+    Tamu, RoleDelegasi, AkunPortal, Semester, RiwayatRombelSiswa,
+    StockOpname, Bahan, MutasiBahan, NotifConfig, utc_now
+)
+from notif_service import (
+    get_or_create_notif_config, send_notification_message,
+    notify_event_damage, notify_event_borrow, notify_event_low_stock,
+    build_daily_reminder_message
 )
 
 app = Flask(__name__)
 app.config.from_object(Config)
 db.init_app(app)
+app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1, x_prefix=1)
 
 DEFAULT_KATEGORI_BARANG = [
     "PC / Laptop",
@@ -201,12 +206,21 @@ def get_nama_peminjam(p):
         return f"{p.tamu.nama} ({info})"
     return "Administrator Lab"
 
+def fmt_qty(val):
+    if val is None:
+        return "0"
+    rounded = round(float(val), 2)
+    return str(int(rounded)) if rounded.is_integer() else f"{rounded:g}"
 
 @app.context_processor
 def inject_helpers():
     return {
         "get_nama_peminjam": get_nama_peminjam,
         "active_semester": get_active_semester(),
+        "fmt_qty": fmt_qty,
+        "app_version": app.config.get("APP_VERSION", "2.0.0"),
+        "app_copyright": app.config.get("APP_COPYRIGHT", " by LikeJoe"),
+        "current_year": datetime.now().year,
     }
 
 
@@ -387,6 +401,8 @@ def dashboard():
         "total_barang": Barang.query.count(),
         "pinjam_aktif": Peminjaman.query.filter_by(status_pinjam="Aktif").count(),
         "perbaikan_aktif": Perbaikan.query.filter(Perbaikan.status_perbaikan != "Selesai").count(),
+        "total_barang": Barang.query.filter(Barang.status != "Afkir").count(),
+        "total_afkir": Barang.query.filter_by(status="Afkir").count(),
     }
     return render_template("dashboard.html", sekolah=sekolah, dapodik_cfg=dapodik_cfg, summary=summary)
 
@@ -555,6 +571,8 @@ def barang_list():
         query = query.filter_by(kategori=kategori)
     if status:
         query = query.filter_by(status=status)
+    else:
+        query = query.filter(Barang.status != "Afkir")
 
     items = query.order_by(Barang.kode_aset.asc()).all()
     kategori_list = [k.nama for k in KategoriBarang.query.order_by(KategoriBarang.nama.asc()).all()]
@@ -566,7 +584,6 @@ def barang_list():
         status_filter=status,
         kategori_list=kategori_list,
     )
-
 
 @app.route("/barang/tambah", methods=["POST"])
 @roles_required("admin", "kaprog", "teknisi")
@@ -757,10 +774,18 @@ def barang_edit(barang_id):
     barang.lokasi_ruang = request.form.get("lokasi_ruang", "").strip()[:100]
     barang.kondisi = request.form.get("kondisi", barang.kondisi).strip()[:30]
 
+    query = Barang.query.filter(Barang.status != "Afkir")
     if barang.status != "Dipinjam":
         new_status = request.form.get("status", barang.status).strip()
-        if new_status in ("Tersedia", "Perbaikan"):
-            barang.status = new_status
+    if new_status in ("Tersedia", "Perbaikan", "Afkir"):
+        barang.status = new_status
+        if new_status == "Afkir":
+            barang.alasan_afkir = request.form.get("alasan_afkir", "").strip()[:255] or "Rusak berat / Dihapusbukukan"
+            if not barang.tanggal_afkir:
+                barang.tanggal_afkir = utc_now()
+        else:
+            barang.alasan_afkir = None
+            barang.tanggal_afkir = None
 
     db.session.commit()
     flash(f"Data barang '{barang.kode_aset}' diperbarui.", "success")
@@ -787,7 +812,7 @@ def barang_cetak_qr():
     kategori = request.args.get("kategori", "").strip()
     lokasi = request.args.get("lokasi", "").strip()
 
-    query = Barang.query
+    query = Barang.query.filter(Barang.status != "Afkir")
     if kategori:
         query = query.filter_by(kategori=kategori)
     if lokasi:
@@ -804,7 +829,6 @@ def barang_cetak_qr():
         lokasi_filter=lokasi,
         sekolah=sekolah,
     )
-
 
 @app.route("/kategori")
 @roles_required("admin", "kaprog", "teknisi")
@@ -1018,6 +1042,8 @@ def peminjaman_pinjam():
     db.session.add(pinjam)
     db.session.commit()
 
+    notify_event_borrow(barang.kode_aset, barang.nama_barang, get_nama_peminjam(pinjam), keperluan)
+
     flash(f"Peminjaman '{barang.kode_aset}' oleh {nama_peminjam} berhasil dicatat.", "success")
     return redirect(url_for("peminjaman_list"))
 
@@ -1053,6 +1079,7 @@ def peminjaman_kembali(pinjam_id):
             semester_label=active_sem.label,
         )
         db.session.add(tiket)
+        notify_event_damage(barang.kode_aset, barang.nama_barang, tiket.pelapor, tiket.keluhan)
         msg = f"Barang '{barang.kode_aset}' dikembalikan Rusak Berat dan otomatis masuk antrean Perbaikan."
     else:
         barang.status = "Tersedia"
@@ -1068,6 +1095,7 @@ def peminjaman_kembali(pinjam_id):
 def perbaikan_list():
     tab = request.args.get("tab", "aktif")
     barang_dilaporkan = Barang.query.filter(Barang.status == "Tersedia").order_by(Barang.kode_aset.asc()).all()
+    bahan_tersedia = Bahan.query.filter(Bahan.stok_tersedia > 0).order_by(Bahan.nama_bahan.asc()).all()
 
     base_query = Perbaikan.query.options(joinedload(Perbaikan.barang))
     if tab == "selesai":
@@ -1094,6 +1122,7 @@ def perbaikan_list():
         logs=logs,
         aktif_count=aktif_count,
         selesai_count=selesai_count,
+        bahan_tersedia=bahan_tersedia,
     )
 
 
@@ -1128,6 +1157,9 @@ def perbaikan_lapor():
     )
     db.session.add(tiket)
     db.session.commit()
+
+    notify_event_damage(barang.kode_aset, barang.nama_barang, tiket.pelapor, tiket.keluhan)
+
     flash(f"Laporan perbaikan untuk '{barang.kode_aset}' berhasil dicatat.", "success")
     return redirect(url_for("perbaikan_list"))
 
@@ -1147,15 +1179,65 @@ def perbaikan_update(perbaikan_id):
 
     if status_baru == "Selesai":
         tiket.tanggal_selesai = utc_now()
-        tiket.barang.kondisi = kondisi_akhir
-        tiket.barang.status = "Tersedia" if kondisi_akhir != "Rusak Berat" else "Perbaikan"
+        if kondisi_akhir == "Afkir":
+            tiket.barang.kondisi = "Rusak Berat"
+            tiket.barang.status = "Afkir"
+            tiket.barang.alasan_afkir = (tindakan or f"Rusak total (Tiket #{tiket.id})")[:255]
+            tiket.barang.tanggal_afkir = utc_now()
+        else:
+            tiket.barang.kondisi = kondisi_akhir
+            tiket.barang.status = "Tersedia" if kondisi_akhir != "Rusak Berat" else "Perbaikan"
     else:
         tiket.barang.status = "Perbaikan"
 
+    # Cek & potong stok sparepart/bahan SEBELUM commit dan return!
+    bahan_id = request.form.get("bahan_id", type=int)
+    jumlah_bahan = request.form.get("jumlah_bahan", type=float) or 0.0
+
+    if bahan_id and jumlah_bahan > 0:
+        bahan = Bahan.query.get_or_404(bahan_id)
+        locked_stok = Bahan.query.filter(
+            Bahan.id == bahan.id,
+            Bahan.stok_tersedia >= jumlah_bahan,
+        ).update({"stok_tersedia": Bahan.stok_tersedia - jumlah_bahan}, synchronize_session=False)
+
+        if locked_stok == 0:
+            db.session.rollback()
+            flash(
+                f"Stok bahan '{bahan.nama_bahan}' tidak mencukupi "
+                f"(tersedia: {fmt_qty(bahan.stok_tersedia)} {bahan.satuan}).",
+                "danger",
+            )
+            return redirect(url_for("perbaikan_list"))
+
+        db.session.flush()
+        db.session.refresh(bahan)
+        stok_sesudah = round(bahan.stok_tersedia, 2)
+        stok_sebelum = round(stok_sesudah + jumlah_bahan, 2)
+        active_sem = get_active_semester()
+
+        mutasi = MutasiBahan(
+            bahan_id=bahan.id,
+            jenis_mutasi="KELUAR_PERBAIKAN",
+            jumlah=round(jumlah_bahan, 2),
+            stok_sebelum=stok_sebelum,
+            stok_sesudah=stok_sesudah,
+            barang_id=tiket.barang_id,
+            perbaikan_id=tiket.id,
+            penerima_snapshot=f"{tiket.barang.kode_aset} - {tiket.barang.nama_barang}"[:150],
+            keperluan=f"Penggantian/perbaikan tiket #{tiket.id}: {tiket.keluhan[:150]}",
+            semester_kode=active_sem.kode,
+            semester_label=active_sem.label,
+            petugas=(teknisi or session.get("nama_lengkap", "Teknisi"))[:150],
+        )
+        db.session.add(mutasi)
+        note_sp = f"[Sparepart: {bahan.nama_bahan} ({fmt_qty(jumlah_bahan)} {bahan.satuan})]"
+        tiket.tindakan = f"{tiket.tindakan}\n{note_sp}".strip() if tiket.tindakan else note_sp
+
+    # Commit & redirect diletakkan di PALING AKHIR
     db.session.commit()
     flash(f"Tiket perbaikan '{tiket.barang.kode_aset}' diperbarui (Status: {status_baru}).", "success")
     return redirect(url_for("perbaikan_list"))
-
 
 # ==================== DELEGASI ROLE & TAMU LUAR ====================
 
@@ -1416,6 +1498,8 @@ def scan_pinjam():
     db.session.add(pinjam)
     db.session.commit()
 
+    notify_event_borrow(barang.kode_aset, barang.nama_barang, get_nama_peminjam(pinjam), keperluan)
+
     flash(f"Berhasil! '{barang.kode_aset} - {barang.nama_barang}' telah dicatat dipinjam oleh Anda.", "success")
     return redirect(url_for("pinjaman_saya"))
 
@@ -1462,9 +1546,11 @@ def lapor_rusak_mandiri():
     )
     db.session.add(tiket)
     db.session.commit()
+
+    notify_event_damage(barang.kode_aset, barang.nama_barang, tiket.pelapor, tiket.keluhan)
+
     flash(f"Laporan kendala untuk '{barang.kode_aset}' telah dikirim ke Teknisi Lab.", "info")
     return redirect(url_for("pinjaman_saya"))
-
 
 # ==================== PELAPORAN, SEMESTER, & EXPORT CSV ====================
 
@@ -1720,6 +1806,692 @@ def semester_sync_dapodik():
         flash(f"Gagal mengambil referensi semester dari Dapodik: {err}", "danger")
     return redirect(url_for("semester_list"))
 
+@app.cli.command("init-db")
+def init_db_command():
+    """Inisialisasi tabel, migrasi kolom/index, dan data awal."""
+    init_database()
+    print("Inisialisasi database selesai.")
+
+
+@app.route("/health")
+def health_check():
+    """Endpoint kesehatan aplikasi & database untuk Docker / Load Balancer."""
+    try:
+        db.session.execute(text("SELECT 1"))
+        return jsonify({"status": "ok", "database": "connected"}), 200
+    except Exception as err:
+        return jsonify({"status": "error", "detail": str(err)}), 500
+
+@app.route("/ca.crt")
+def download_root_ca():
+    """Memungkinkan guru/siswa mengunduh Root CA publik (bukan private key) untuk HP."""
+    ca_path = os.path.join(app.root_path, "deploy", "certs", "rootCA.crt")
+    if not os.path.exists(ca_path):
+        return "Sertifikat Root CA belum dibuat.", 404
+    return send_file(ca_path, as_attachment=True, download_name="NetLab-TKJ-RootCA.crt")
+
+# ==================== BACKUP & RESTORE DATABASE ====================
+
+@app.cli.command("backup-db")
+def backup_db_command():
+    """Membuat backup terkompresi (.json.gz) via CLI / Cron / Task Scheduler / Docker."""
+    with app.app_context():
+        fname, total_rows = create_backup()
+        print(f"[Backup OK] File: {fname} | Total baris: {total_rows}")
+
+
+@app.route("/backup")
+@roles_required("admin")
+def backup_page():
+    backups = list_backups()
+    db_dialect = db.engine.dialect.name
+    return render_template("backup.html", backups=backups, db_dialect=db_dialect)
+
+
+@app.route("/backup/create", methods=["POST"])
+@roles_required("admin")
+def backup_create():
+    try:
+        fname, total_rows = create_backup()
+        flash(f"Backup berhasil dibuat: {fname} ({total_rows} baris data).", "success")
+    except Exception as err:
+        flash(f"Gagal membuat backup: {err}", "danger")
+    return redirect(url_for("backup_page"))
+
+
+@app.route("/backup/download/<path:filename>")
+@roles_required("admin")
+def backup_download(filename):
+    try:
+        full_path = resolve_backup_path(filename)
+        return send_file(full_path, as_attachment=True, download_name=os.path.basename(full_path))
+    except Exception as err:
+        flash(str(err), "danger")
+        return redirect(url_for("backup_page"))
+
+
+@app.route("/backup/delete/<path:filename>", methods=["POST"])
+@roles_required("admin")
+def backup_delete(filename):
+    try:
+        full_path = resolve_backup_path(filename)
+        os.remove(full_path)
+        flash(f"File backup '{os.path.basename(full_path)}' berhasil dihapus.", "info")
+    except Exception as err:
+        flash(str(err), "danger")
+    return redirect(url_for("backup_page"))
+
+
+@app.route("/backup/restore-local/<path:filename>", methods=["POST"])
+@roles_required("admin")
+def backup_restore_local(filename):
+    try:
+        full_path = resolve_backup_path(filename)
+        total = restore_from_file(full_path)
+        flash(f"Restore berhasil dari '{os.path.basename(full_path)}' ({total} baris dipulihkan).", "success")
+    except Exception as err:
+        flash(f"Restore gagal: {err}", "danger")
+    return redirect(url_for("backup_page"))
+
+
+@app.route("/backup/restore-upload", methods=["POST"])
+@roles_required("admin")
+def backup_restore_upload():
+    file = request.files.get("backup_file")
+    if not file or not file.filename.lower().endswith(".json.gz"):
+        flash("Silakan unggah file backup berformat .json.gz", "danger")
+        return redirect(url_for("backup_page"))
+
+    try:
+        total = restore_from_stream(file)
+        flash(f"Restore dari file unggahan berhasil ({total} baris dipulihkan).", "success")
+    except Exception as err:
+        flash(f"Restore gagal: {err}", "danger")
+    return redirect(url_for("backup_page"))
+
+@app.route("/backup/reset-db", methods=["POST"])
+@roles_required("admin")
+def backup_reset_db():
+    scope = request.form.get("scope", "transaksi").strip()
+    confirm_text = request.form.get("confirm_text", "").strip().upper()
+    admin_password = request.form.get("admin_password", "")
+
+    if confirm_text != "KOSONGKAN":
+        flash("Konfirmasi gagal! Anda wajib mengetik kata 'KOSONGKAN' dengan tepat.", "danger")
+        return redirect(url_for("backup_page"))
+
+    # Verifikasi password admin yang sedang login (baik User sistem maupun GTK delegasi admin)
+    actor = session.get("actor_type")
+    password_ok = False
+    if actor == "user":
+        uid = int(str(session["user_id"]).split(":")[1])
+        u = User.query.get(uid)
+        password_ok = bool(u and check_password_hash(u.password_hash, admin_password))
+    elif actor == "gtk":
+        akun = AkunPortal.query.filter_by(tipe_akun="guru", gtk_id=session.get("gtk_id")).first()
+        password_ok = bool(akun and check_password_hash(akun.password_hash, admin_password))
+
+    if not password_ok:
+        flash("Password Admin salah! Pengosongan database dibatalkan.", "danger")
+        return redirect(url_for("backup_page"))
+
+    try:
+        auto_backup_name = reset_database_data(scope=scope)
+        if scope == "semua":
+            # Seed ulang kategori default & semester awal agar aplikasi langsung siap pakai
+            init_database()
+            if actor == "gtk":
+                session.clear()
+                flash(
+                    f"Database operasional berhasil dikosongkan (backup otomatis: {auto_backup_name}). "
+                    "Silakan login kembali sebagai admin sistem.",
+                    "info",
+                )
+                return redirect(url_for("login"))
+
+        label_scope = "Transaksi & Barang" if scope == "transaksi" else "Seluruh Data Operasional"
+        flash(
+            f"{label_scope} berhasil dikosongkan. Backup pengaman otomatis tersimpan di: {auto_backup_name}",
+            "warning",
+        )
+    except Exception as err:
+        flash(f"Gagal mengosongkan database: {err}", "danger")
+
+    return redirect(url_for("backup_page"))
+
+# ==================== STOCK OPNAME AKHIR SEMESTER ====================
+
+@app.route("/stock-opname")
+@roles_required("admin", "kaprog", "kepsek", "teknisi")
+def stock_opname_page():
+    active_sem = get_active_semester()
+    semester_kode = request.args.get("semester_kode", active_sem.kode).strip()
+    kategori = request.args.get("kategori", "").strip()
+    lokasi = request.args.get("lokasi", "").strip()
+    tab = request.args.get("tab", "audit")
+
+    semesters = Semester.query.order_by(Semester.kode.desc()).all()
+    selected_sem = Semester.query.filter_by(kode=semester_kode).first() or active_sem
+    kategori_list = [k.nama for k in KategoriBarang.query.order_by(KategoriBarang.nama.asc()).all()]
+
+    # Barang yang diaudit (semua aset non-Afkir, atau seluruhnya jika ingin cek ulang)
+    q_barang = Barang.query.filter(Barang.status != "Afkir")
+    if kategori:
+        q_barang = q_barang.filter_by(kategori=kategori)
+    if lokasi:
+        q_barang = q_barang.filter(Barang.lokasi_ruang.ilike(f"%{lokasi}%"))
+    items = q_barang.order_by(Barang.kode_aset.asc()).all()
+
+    # Ambil hasil opname terbaru tiap barang pada semester terpilih
+    opname_logs = (
+        StockOpname.query.options(joinedload(StockOpname.barang))
+        .filter_by(semester_kode=semester_kode)
+        .order_by(StockOpname.tanggal_opname.desc())
+        .all()
+    )
+    latest_opname_map = {}
+    for log in opname_logs:
+        if log.barang_id not in latest_opname_map:
+            latest_opname_map[log.barang_id] = log
+
+    if kategori or lokasi:
+        filtered_ids = {b.id for b in items}
+        opname_logs = [l for l in opname_logs if l.barang_id in filtered_ids]
+
+    rekap = {
+        "total_aset_aktif": len(items),
+        "sudah_audit": sum(1 for b in items if b.id in latest_opname_map),
+        "baik": sum(1 for l in latest_opname_map.values() if l.kondisi_fisik == "Baik"),
+        "rusak_ringan": sum(1 for l in latest_opname_map.values() if l.kondisi_fisik == "Rusak Ringan"),
+        "rusak_berat": sum(1 for l in latest_opname_map.values() if l.kondisi_fisik == "Rusak Berat"),
+        "hilang_afkir": sum(1 for l in latest_opname_map.values() if l.kondisi_fisik in ("Hilang", "Afkir")),
+    }
+
+    sekolah = Sekolah.query.first()
+    return render_template(
+        "stock_opname.html",
+        tab=tab,
+        semesters=semesters,
+        semester_kode=semester_kode,
+        selected_sem=selected_sem,
+        kategori_list=kategori_list,
+        kategori_filter=kategori,
+        lokasi_filter=lokasi,
+        items=items,
+        latest_opname_map=latest_opname_map,
+        opname_logs=opname_logs,
+        rekap=rekap,
+        sekolah=sekolah,
+    )
+
+
+@app.route("/stock-opname/simpan", methods=["POST"])
+@roles_required("admin", "kaprog", "teknisi")
+def stock_opname_simpan():
+    semester_kode = request.form.get("semester_kode", "").strip()
+    sem = Semester.query.filter_by(kode=semester_kode).first() or get_active_semester()
+    sync_master = request.form.get("sync_master") == "1"
+    petugas = session.get("nama_lengkap", "Teknisi Lab")[:150]
+
+    barang_ids = request.form.getlist("barang_id")
+    saved_count = 0
+
+    for raw_id in barang_ids:
+        try:
+            bid = int(raw_id)
+        except ValueError:
+            continue
+
+        cek_audit = request.form.get(f"audit_{bid}")
+        if cek_audit != "1":
+            continue
+
+        barang = Barang.query.get(bid)
+        if not barang:
+            continue
+
+        kondisi_fisik = request.form.get(f"kondisi_{bid}", barang.kondisi).strip()[:30]
+        lokasi_aktual = request.form.get(f"lokasi_{bid}", barang.lokasi_ruang or "").strip()[:100]
+        catatan = request.form.get(f"catatan_{bid}", "").strip()[:255]
+
+        entry = StockOpname(
+            semester_kode=sem.kode,
+            semester_label=sem.label,
+            barang_id=barang.id,
+            status_sistem=barang.status,
+            kondisi_sistem=barang.kondisi,
+            kondisi_fisik=kondisi_fisik,
+            lokasi_aktual=lokasi_aktual,
+            catatan=catatan,
+            petugas=petugas,
+        )
+        db.session.add(entry)
+
+        if sync_master:
+            if lokasi_aktual:
+                barang.lokasi_ruang = lokasi_aktual
+            if kondisi_fisik == "Afkir":
+                if barang.status != "Dipinjam":
+                    barang.kondisi = "Rusak Berat"
+                    barang.status = "Afkir"
+                    barang.alasan_afkir = catatan or f"Diafkirkan saat Stock Opname {sem.label}"
+                    barang.tanggal_afkir = utc_now()
+            elif kondisi_fisik == "Hilang":
+                if barang.status != "Dipinjam":
+                    barang.kondisi = "Rusak Berat"
+                    barang.status = "Afkir"
+                    barang.alasan_afkir = catatan or f"Hilang saat Stock Opname {sem.label}"
+                    barang.tanggal_afkir = utc_now()
+            else:
+                barang.kondisi = kondisi_fisik
+                if kondisi_fisik == "Rusak Berat" and barang.status == "Tersedia":
+                    barang.status = "Perbaikan"
+
+        saved_count += 1
+
+    db.session.commit()
+    flash(f"Stock Opname berhasil disimpan untuk {saved_count} aset ({sem.label}).", "success" if saved_count else "warning")
+    return redirect(url_for("stock_opname_page", semester_kode=sem.kode))
+
+
+@app.route("/stock-opname/export-csv")
+@roles_required("admin", "kaprog", "kepsek", "teknisi")
+def stock_opname_export_csv():
+    active_sem = get_active_semester()
+    semester_kode = request.args.get("semester_kode", active_sem.kode).strip()
+
+    logs = (
+        StockOpname.query.options(joinedload(StockOpname.barang))
+        .filter_by(semester_kode=semester_kode)
+        .order_by(StockOpname.tanggal_opname.desc())
+        .all()
+    )
+
+    output = io.StringIO()
+    writer = csv.writer(output)
+    writer.writerow(["Tanggal Opname", "Semester", "Kode Aset", "Nama Barang", "Kategori", "Status Sistem", "Kondisi Sistem", "Kondisi Fisik", "Lokasi Aktual", "Catatan", "Petugas"])
+    for l in logs:
+        writer.writerow([
+            l.tanggal_opname.strftime("%Y-%m-%d %H:%M"),
+            l.semester_label or l.semester_kode,
+            l.barang.kode_aset,
+            l.barang.nama_barang,
+            l.barang.kategori,
+            l.status_sistem,
+            l.kondisi_sistem,
+            l.kondisi_fisik,
+            l.lokasi_aktual or "-",
+            l.catatan or "-",
+            l.petugas,
+        ])
+
+    return Response(
+        "\ufeff" + output.getvalue(),
+        mimetype="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f"attachment; filename=stock_opname_{semester_kode}.csv"},
+    )
+
+# ==================== BAHAN HABIS PAKAI & SPAREPART ====================
+
+KATEGORI_BAHAN = [
+    "Kabel & Konektor (UTP/RJ45)",
+    "Komponen / Sparepart PC (RAM/SSD/PSU)",
+    "Bahan Fiber Optik (Pigtail/Patchcord)",
+    "Alat & Bahan Habis Pakai Lainnya",
+]
+
+
+@app.route("/bahan")
+@roles_required("admin", "kaprog", "kepsek", "teknisi")
+def bahan_list():
+    tab = request.args.get("tab", "daftar")
+    q = request.args.get("q", "").strip()
+    kategori = request.args.get("kategori", "").strip()
+    filter_menipis = request.args.get("menipis", "") == "1"
+
+    query = Bahan.query
+    if q:
+        like = f"%{q}%"
+        query = query.filter(
+            db.or_(
+                Bahan.kode_bahan.ilike(like),
+                Bahan.nama_bahan.ilike(like),
+                Bahan.lokasi_simpan.ilike(like),
+            )
+        )
+    if kategori:
+        query = query.filter_by(kategori=kategori)
+    if filter_menipis:
+        query = query.filter(Bahan.stok_tersedia <= Bahan.stok_minimum)
+
+    bahan_items = query.order_by(Bahan.kode_bahan.asc()).all()
+    menipis_count = Bahan.query.filter(Bahan.stok_tersedia <= Bahan.stok_minimum).count()
+
+    active_sem = get_active_semester()
+    semester_kode = request.args.get("semester_kode", active_sem.kode).strip()
+    semesters = Semester.query.order_by(Semester.kode.desc()).all()
+
+    mutasi_query = MutasiBahan.query.options(
+        joinedload(MutasiBahan.bahan),
+        joinedload(MutasiBahan.barang),
+    )
+    if semester_kode and semester_kode != "all":
+        mutasi_query = mutasi_query.filter_by(semester_kode=semester_kode)
+    if q and tab == "riwayat":
+        like = f"%{q}%"
+        mutasi_query = mutasi_query.join(Bahan).filter(
+            db.or_(
+                Bahan.nama_bahan.ilike(like),
+                MutasiBahan.penerima_snapshot.ilike(like),
+                MutasiBahan.keperluan.ilike(like),
+            )
+        )
+    mutasi_logs = mutasi_query.order_by(MutasiBahan.tanggal.desc()).limit(200).all()
+
+    barang_aktif = Barang.query.filter(Barang.status != "Afkir").order_by(Barang.kode_aset.asc()).all()
+
+    return render_template(
+        "bahan.html",
+        tab=tab,
+        q=q,
+        kategori_filter=kategori,
+        filter_menipis=filter_menipis,
+        kategori_bahan=KATEGORI_BAHAN,
+        bahan_items=bahan_items,
+        menipis_count=menipis_count,
+        mutasi_logs=mutasi_logs,
+        semesters=semesters,
+        semester_kode=semester_kode,
+        barang_aktif=barang_aktif,
+    )
+
+
+@app.route("/bahan/tambah", methods=["POST"])
+@roles_required("admin", "kaprog", "teknisi")
+def bahan_tambah():
+    kode_bahan = request.form.get("kode_bahan", "").strip().upper()
+    nama_bahan = request.form.get("nama_bahan", "").strip()
+    kategori = request.form.get("kategori", KATEGORI_BAHAN[0]).strip()
+    satuan = request.form.get("satuan", "pcs").strip()
+    stok_awal = request.form.get("stok_awal", type=float) or 0.0
+    stok_minimum = request.form.get("stok_minimum", type=float) or 5.0
+    lokasi_simpan = request.form.get("lokasi_simpan", "Lemari Lab 1").strip()
+    keterangan = request.form.get("keterangan", "").strip()
+
+    if not kode_bahan or not nama_bahan or not satuan:
+        flash("Kode bahan, nama bahan, dan satuan wajib diisi.", "danger")
+        return redirect(url_for("bahan_list"))
+
+    if stok_awal < 0 or stok_minimum < 0:
+        flash("Stok awal dan stok minimum tidak boleh bernilai negatif.", "danger")
+        return redirect(url_for("bahan_list"))
+
+    if Bahan.query.filter_by(kode_bahan=kode_bahan).first():
+        flash(f"Kode bahan '{kode_bahan}' sudah terdaftar.", "danger")
+        return redirect(url_for("bahan_list"))
+
+    bahan = Bahan(
+        kode_bahan=kode_bahan[:50],
+        nama_bahan=nama_bahan[:150],
+        kategori=kategori[:50],
+        satuan=satuan[:20],
+        stok_tersedia=round(stok_awal, 2),
+        stok_minimum=round(stok_minimum, 2),
+        lokasi_simpan=lokasi_simpan[:100],
+        keterangan=keterangan[:255],
+    )
+    db.session.add(bahan)
+    db.session.flush()
+
+    if stok_awal > 0:
+        active_sem = get_active_semester()
+        db.session.add(MutasiBahan(
+            bahan_id=bahan.id,
+            jenis_mutasi="MASUK",
+            jumlah=round(stok_awal, 2),
+            stok_sebelum=0.0,
+            stok_sesudah=round(stok_awal, 2),
+            penerima_snapshot="Stok Awal / Pengadaan",
+            keperluan="Pencatatan stok awal bahan lab",
+            semester_kode=active_sem.kode,
+            semester_label=active_sem.label,
+            petugas=session.get("nama_lengkap", "Admin Lab")[:150],
+        ))
+
+    db.session.commit()
+    flash(f"Bahan '{nama_bahan}' ({fmt_qty(stok_awal)} {satuan}) berhasil ditambahkan.", "success")
+    return redirect(url_for("bahan_list"))
+
+
+@app.route("/bahan/edit/<int:bahan_id>", methods=["POST"])
+@roles_required("admin", "kaprog", "teknisi")
+def bahan_edit(bahan_id):
+    bahan = Bahan.query.get_or_404(bahan_id)
+    bahan.nama_bahan = request.form.get("nama_bahan", bahan.nama_bahan).strip()[:150]
+    bahan.kategori = request.form.get("kategori", bahan.kategori).strip()[:50]
+    bahan.satuan = request.form.get("satuan", bahan.satuan).strip()[:20]
+    bahan.stok_minimum = round(max(0.0, request.form.get("stok_minimum", type=float) or 0.0), 2)
+    bahan.lokasi_simpan = request.form.get("lokasi_simpan", "").strip()[:100]
+    bahan.keterangan = request.form.get("keterangan", "").strip()[:255]
+    db.session.commit()
+    flash(f"Info bahan '{bahan.kode_bahan}' diperbarui.", "success")
+    return redirect(url_for("bahan_list"))
+
+
+@app.route("/bahan/mutasi", methods=["POST"])
+@roles_required("admin", "kaprog", "teknisi")
+def bahan_mutasi():
+    bahan_id = request.form.get("bahan_id", type=int)
+    jenis_mutasi = request.form.get("jenis_mutasi", "MASUK").strip().upper()
+    jumlah = request.form.get("jumlah", type=float)
+    keperluan = request.form.get("keperluan", "").strip()[:255]
+
+    if not bahan_id or jumlah is None:
+        flash("Bahan dan jumlah wajib diisi.", "danger")
+        return redirect(url_for("bahan_list"))
+
+    if jenis_mutasi not in ("MASUK", "OPNAME", "KELUAR_PRAKTIK", "KELUAR_PERBAIKAN"):
+        flash("Jenis mutasi tidak valid.", "danger")
+        return redirect(url_for("bahan_list"))
+
+    if jenis_mutasi != "OPNAME" and jumlah <= 0:
+        flash("Jumlah harus lebih besar dari 0.", "danger")
+        return redirect(url_for("bahan_list"))
+    if jenis_mutasi == "OPNAME" and jumlah < 0:
+        flash("Stok fisik opname tidak boleh negatif.", "danger")
+        return redirect(url_for("bahan_list"))
+
+    bahan = Bahan.query.get_or_404(bahan_id)
+    active_sem = get_active_semester()
+    petugas = session.get("nama_lengkap", "Teknisi Lab")[:150]
+
+    mutasi = MutasiBahan(
+        bahan_id=bahan.id,
+        jenis_mutasi=jenis_mutasi,
+        keperluan=keperluan or f"Mutasi {jenis_mutasi}",
+        semester_kode=active_sem.kode,
+        semester_label=active_sem.label,
+        petugas=petugas,
+    )
+
+    if jenis_mutasi == "MASUK":
+        Bahan.query.filter_by(id=bahan.id).update(
+            {"stok_tersedia": Bahan.stok_tersedia + jumlah}, synchronize_session=False
+        )
+        db.session.flush()
+        db.session.refresh(bahan)
+        mutasi.jumlah = round(jumlah, 2)
+        mutasi.stok_sesudah = round(bahan.stok_tersedia, 2)
+        mutasi.stok_sebelum = round(mutasi.stok_sesudah - jumlah, 2)
+        mutasi.penerima_snapshot = request.form.get("penerima_manual", "").strip()[:150] or "Pengadaan / Masuk Gudang"
+
+    elif jenis_mutasi == "OPNAME":
+        stok_lama = round(bahan.stok_tersedia, 2)
+        stok_baru = round(jumlah, 2)
+        bahan.stok_tersedia = stok_baru
+        mutasi.jumlah = round(abs(stok_baru - stok_lama), 2)
+        mutasi.stok_sebelum = stok_lama
+        mutasi.stok_sesudah = stok_baru
+        mutasi.penerima_snapshot = f"Stock Opname ({active_sem.kode})"
+        if not keperluan:
+            mutasi.keperluan = f"Penyesuaian Stock Opname dari {fmt_qty(stok_lama)} menjadi {fmt_qty(stok_baru)} {bahan.satuan}"
+
+    else:
+        locked = Bahan.query.filter(
+            Bahan.id == bahan.id,
+            Bahan.stok_tersedia >= jumlah,
+        ).update({"stok_tersedia": Bahan.stok_tersedia - jumlah}, synchronize_session=False)
+
+        if locked == 0:
+            db.session.rollback()
+            flash(f"Stok '{bahan.nama_bahan}' tidak mencukupi! Tersedia: {fmt_qty(bahan.stok_tersedia)} {bahan.satuan}.", "danger")
+            return redirect(url_for("bahan_list"))
+
+        db.session.flush()
+        db.session.refresh(bahan)
+        mutasi.jumlah = round(jumlah, 2)
+        mutasi.stok_sesudah = round(bahan.stok_tersedia, 2)
+        mutasi.stok_sebelum = round(mutasi.stok_sesudah + jumlah, 2)
+
+        if jenis_mutasi == "KELUAR_PRAKTIK":
+            pemakai_tipe = request.form.get("pemakai_tipe", "siswa").strip()
+            pemakai_id = request.form.get("pemakai_id", type=int)
+            penerima_manual = request.form.get("penerima_manual", "").strip()[:150]
+
+            if pemakai_id and pemakai_tipe == "siswa":
+                siswa = PesertaDidik.query.get(pemakai_id)
+                if siswa:
+                    mutasi.siswa_id = siswa.id
+                    mutasi.penerima_snapshot = f"{siswa.nama} ({siswa.nama_rombel or 'Siswa'})"[:150]
+            elif pemakai_id and pemakai_tipe == "guru":
+                guru = Gtk.query.get(pemakai_id)
+                if guru:
+                    mutasi.guru_id = guru.id
+                    mutasi.penerima_snapshot = f"{guru.nama} ({guru.jabatan or 'GTK'})"[:150]
+
+            if not mutasi.penerima_snapshot:
+                mutasi.penerima_snapshot = penerima_manual or "Praktik Kelas"
+
+        elif jenis_mutasi == "KELUAR_PERBAIKAN":
+            target_barang_id = request.form.get("barang_id", type=int)
+            if not target_barang_id:
+                db.session.rollback()
+                flash("Pilih perangkat/komputer yang diperbaiki.", "danger")
+                return redirect(url_for("bahan_list"))
+            target_barang = Barang.query.get_or_404(target_barang_id)
+            mutasi.barang_id = target_barang.id
+            mutasi.penerima_snapshot = f"{target_barang.kode_aset} - {target_barang.nama_barang}"[:150]
+
+    db.session.add(mutasi)
+    db.session.commit()
+    notify_event_low_stock(bahan)
+    flash(
+        f"Mutasi '{bahan.nama_bahan}' dicatat. Sisa stok sekarang: {fmt_qty(bahan.stok_tersedia)} {bahan.satuan}.",
+        "success",
+    )
+    return redirect(url_for("bahan_list"))
+
+
+@app.route("/bahan/export-csv")
+@roles_required("admin", "kaprog", "kepsek", "teknisi")
+def bahan_export_csv():
+    active_sem = get_active_semester()
+    semester_kode = request.args.get("semester_kode", active_sem.kode).strip()
+
+    q = MutasiBahan.query.options(joinedload(MutasiBahan.bahan))
+    if semester_kode and semester_kode != "all":
+        q = q.filter_by(semester_kode=semester_kode)
+
+    output = io.StringIO()
+    writer = csv.writer(output)
+    writer.writerow(["Tanggal", "Semester", "Kode Bahan", "Nama Bahan", "Jenis Mutasi", "Jumlah", "Satuan", "Stok Sebelum", "Stok Sesudah", "Penerima / Perangkat", "Keperluan", "Petugas"])
+    for m in q.order_by(MutasiBahan.tanggal.desc()).all():
+        writer.writerow([
+            m.tanggal.strftime("%Y-%m-%d %H:%M"),
+            m.semester_label or m.semester_kode or "-",
+            m.bahan.kode_bahan,
+            m.bahan.nama_bahan,
+            m.jenis_mutasi,
+            fmt_qty(m.jumlah),
+            m.bahan.satuan,
+            fmt_qty(m.stok_sebelum),
+            fmt_qty(m.stok_sesudah),
+            m.penerima_snapshot or "-",
+            m.keperluan,
+            m.petugas,
+        ])
+
+    return Response(
+        "\ufeff" + output.getvalue(),
+        mimetype="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f"attachment; filename=mutasi_bahan_{semester_kode}.csv"},
+    )
+
+# ==================== NOTIFIKASI & PENGINGAT OTOMATIS ====================
+
+@app.cli.command("send-reminders")
+def send_reminders_command():
+    """Mengirim rekap pengingat harian via CLI / Cron / Task Scheduler / Docker."""
+    with app.app_context():
+        msg, overdue_cnt, low_cnt = build_daily_reminder_message(get_nama_peminjam)
+        ok, status = send_notification_message(msg, event_type="daily_reminder")
+        print(f"[Reminder] ok={ok} | overdue={overdue_cnt} | low_stock={low_cnt} | {status}")
+
+
+@app.route("/notifikasi", methods=["GET"])
+@roles_required("admin", "kaprog")
+def notifikasi_page():
+    cfg = get_or_create_notif_config()
+    return render_template("notifikasi.html", cfg=cfg)
+
+
+@app.route("/notifikasi/save", methods=["POST"])
+@roles_required("admin", "kaprog")
+def notifikasi_save():
+    cfg = get_or_create_notif_config()
+    cfg.telegram_enabled = request.form.get("telegram_enabled") == "1"
+    tok = request.form.get("telegram_bot_token", "").strip()
+    if tok:
+        cfg.telegram_bot_token = tok
+    cfg.telegram_chat_id = request.form.get("telegram_chat_id", "").strip()[:100]
+
+    cfg.webhook_enabled = request.form.get("webhook_enabled") == "1"
+    cfg.webhook_url = request.form.get("webhook_url", "").strip()[:255]
+    wtok = request.form.get("webhook_token", "").strip()
+    if wtok:
+        cfg.webhook_token = wtok
+    cfg.webhook_target = request.form.get("webhook_target", "").strip()[:100]
+
+    cfg.notify_on_borrow = request.form.get("notify_on_borrow") == "1"
+    cfg.notify_on_damage = request.form.get("notify_on_damage") == "1"
+    cfg.notify_on_low_stock = request.form.get("notify_on_low_stock") == "1"
+    cfg.overdue_hours = max(1, request.form.get("overdue_hours", type=int) or 8)
+
+    db.session.commit()
+    flash("Pengaturan notifikasi berhasil disimpan.", "success")
+    return redirect(url_for("notifikasi_page"))
+
+
+@app.route("/notifikasi/test", methods=["POST"])
+@roles_required("admin", "kaprog")
+def notifikasi_test():
+    cfg = get_or_create_notif_config()
+    ok, status = send_notification_message(
+        "[TES NOTIFIKASI] Koneksi MONALISA berhasil terhubung!",
+        event_type="test",
+        cfg_override=cfg,
+    )
+    flash(status, "success" if ok else "danger")
+    return redirect(url_for("notifikasi_page"))
+
+
+@app.route("/notifikasi/kirim-rekap", methods=["POST"])
+@roles_required("admin", "kaprog")
+def notifikasi_kirim_rekap():
+    msg, _, _ = build_daily_reminder_message(get_nama_peminjam)
+    ok, status = send_notification_message(msg, event_type="daily_reminder")
+    flash(f"Rekap pengingat: {status}", "success" if ok else "danger")
+    return redirect(url_for("notifikasi_page"))
 
 if __name__ == "__main__":
     init_database()
@@ -1727,6 +2499,7 @@ if __name__ == "__main__":
     host = os.environ.get("FLASK_HOST", "127.0.0.1")
     port = int(os.environ.get("FLASK_PORT", 5000))
     use_https = os.environ.get("USE_HTTPS", "0") == "1"
+    debug_mode = os.environ.get("FLASK_DEBUG", "1") == "1"
     app.run(
         host=host,
         port=port,

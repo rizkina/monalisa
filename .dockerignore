@@ -1,0 +1,11 @@
+venv/
+.venv/
+__pycache__/
+*.py[cod]
+.git/
+.env
+instance/*.db
+instance/.secret_key
+deploy/certs/*.key
+deploy/certs/*.crt
+instance/backups/
