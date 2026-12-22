@@ -1,0 +1,136 @@
+{% extends "base.html" %}
+{% block title %}Cek Update Aplikasi - MONALISA{% endblock %}
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+    <div>
+        <h3 class="fw-bold mb-0"><i class="bi bi-arrow-repeat me-2 text-primary"></i>Pembaruan Aplikasi</h3>
+        <small class="text-muted">Periksa versi terbaru dari repositori GitHub dan lakukan update secara aman.</small>
+    </div>
+    <form method="POST" action="{{ url_for('update_check') }}">
+        <button type="submit" class="btn btn-primary btn-sm">
+            <i class="bi bi-cloud-check me-1"></i>Cek Update dari GitHub
+        </button>
+    </form>
+</div>
+
+<div class="row g-4">
+    <!-- Info Versi & Lingkungan -->
+    <div class="col-lg-5">
+        <div class="card border-0 shadow-sm mb-3">
+            <div class="card-header bg-white py-3">
+                <h6 class="fw-bold mb-0">Informasi Sistem Saat Ini</h6>
+            </div>
+            <div class="card-body small">
+                <table class="table table-sm mb-0">
+                    <tr>
+                        <th style="width: 42%;">Versi Terpasang</th>
+                        <td><span class="badge bg-primary">v{{ local_info.version }}</span></td>
+                    </tr>
+                    <tr>
+                        <th>Tanggal Rilis</th>
+                        <td>{{ local_info.released_at }}</td>
+                    </tr>
+                    <tr>
+                        <th>Lingkungan</th>
+                        <td>
+                            {% if env_info.in_docker %}
+                                <span class="badge bg-info text-dark">Docker Container</span>
+                            {% else %}
+                                <span class="badge bg-secondary">Sistem Konvensional</span>
+                            {% endif %}
+                        </td>
+                    </tr>
+                    <tr>
+                        <th>Sumber GitHub</th>
+                        <td><code>{{ env_info.github_repo }}</code> (<code>{{ env_info.github_branch }}</code>)</td>
+                    </tr>
+                </table>
+            </div>
+        </div>
+
+        {% if local_info.changelog %}
+        <div class="card border-0 shadow-sm">
+            <div class="card-header bg-white py-2">
+                <h6 class="fw-bold mb-0 small">Catatan Rilis v{{ local_info.version }}</h6>
+            </div>
+            <div class="card-body small">
+                <ul class="mb-0 ps-3">
+                    {% for item in local_info.changelog %}
+                    <li class="mb-1">{{ item }}</li>
+                    {% endfor %}
+                </ul>
+            </div>
+        </div>
+        {% endif %}
+    </div>
+
+    <!-- Hasil Cek Update & Eksekusi -->
+    <div class="col-lg-7">
+        <div class="card border-0 shadow-sm mb-3">
+            <div class="card-header bg-white py-3">
+                <h6 class="fw-bold mb-0">Status Pembaruan</h6>
+            </div>
+            <div class="card-body small">
+                {% if check_result and check_result.ok %}
+                    {% if check_result.has_update %}
+                        <div class="alert alert-info py-2">
+                            <strong>Tersedia versi baru: v{{ check_result.remote.version }}</strong>
+                            (dirilis {{ check_result.remote.released_at }})!
+                        </div>
+                        {% if check_result.remote.changelog %}
+                        <div class="mb-3">
+                            <strong>Yang baru di v{{ check_result.remote.version }}:</strong>
+                            <ul class="mb-0 ps-3 mt-1">
+                                {% for c in check_result.remote.changelog %}
+                                <li>{{ c }}</li>
+                                {% endfor %}
+                            </ul>
+                        </div>
+                        {% endif %}
+                    {% else %}
+                        <div class="alert alert-success py-2 mb-3">
+                            <i class="bi bi-check-circle me-1"></i>
+                            Aplikasi sudah berada di versi terbaru (<strong>v{{ local_info.version }}</strong>).
+                        </div>
+                    {% endif %}
+                {% else %}
+                    <p class="text-muted mb-3">
+                        Klik tombol <strong>Cek Update dari GitHub</strong> di kanan atas untuk memeriksa apakah ada pembaruan kode atau perbaikan fitur.
+                    </p>
+                {% endif %}
+
+                {% if env_info.in_docker %}
+                    <div class="border rounded p-3 bg-light">
+                        <div class="fw-bold text-dark mb-1"><i class="bi bi-box-seam me-1 text-info"></i>Cara Update di Lingkungan Docker</div>
+                        <p class="text-muted mb-2">
+                            Demi keamanan container, update image Docker dijalankan dari terminal server host agar sekaligus memperbarui container <code>web</code> dan <code>nginx</code>.
+                        </p>
+                        <div class="mb-2">
+                            <strong>Linux Server:</strong>
+                            <pre class="bg-white border p-2 rounded mt-1 mb-0" style="font-size: 11px;">./deploy/update.sh</pre>
+                        </div>
+                        <div class="mb-2">
+                            <strong>Windows PowerShell:</strong>
+                            <pre class="bg-white border p-2 rounded mt-1 mb-0" style="font-size: 11px;">.\deploy\update.ps1</pre>
+                        </div>
+                        <div class="text-muted mt-2" style="font-size: 11px;">
+                            *(Kedua script otomatis membuat backup database dulu sebelum melakukan <code>git pull</code> dan <code>docker compose up -d --build</code>).*
+                        </div>
+                    </div>
+                {% elif env_info.can_auto_update %}
+                    <form method="POST" action="{{ url_for('update_run') }}"
+                          onsubmit="return confirm('Sistem akan membuat backup database otomatis, lalu menarik pembaruan dari GitHub dan me-restart server. Lanjutkan?');">
+                        <button type="submit" class="btn btn-success btn-sm">
+                            <i class="bi bi-cloud-download me-1"></i>Backup & Update Aplikasi Sekarang
+                        </button>
+                    </form>
+                {% else %}
+                    <div class="alert alert-warning mb-0">
+                        Update otomatis lewat Web UI memerlukan folder <code>.git</code> dan perintah <code>git</code> di server.
+                    </div>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

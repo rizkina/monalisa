@@ -177,6 +177,11 @@
                         <i class="bi bi-database-down me-2"></i><span class="sidebar-text">Backup DB</span>
                     </a>
                 </li>
+                <li class="nav-item">
+                    <a class="nav-link {% if request.endpoint == 'update_page' %}active{% endif %}" href="{{ url_for('update_page') }}" title="Cek Update Aplikasi">
+                        <i class="bi bi-arrow-repeat me-2"></i><span class="sidebar-text">Cek Update</span>
+                    </a>
+                </li>
                 {% endif %}
             </ul>
 

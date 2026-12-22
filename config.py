@@ -1,6 +1,7 @@
 # config.py
 import os
 import secrets
+import json
 from dotenv import load_dotenv, set_key
 
 BASE_DIR = os.path.abspath(os.path.dirname(__file__))
@@ -13,6 +14,12 @@ if os.path.exists(ENV_PATH):
 
 APP_VERSION = os.environ.get("APP_VERSION", "2.0.0")
 APP_COPYRIGHT = os.environ.get("APP_COPYRIGHT", "MONALISA — Rizki Nugroho Apriyanto")
+
+# Konfigurasi Cek Update GitHub
+GITHUB_REPO = os.environ.get("GITHUB_REPO", "rizkina/monalisa")
+GITHUB_BRANCH = os.environ.get("GITHUB_BRANCH", "main")
+GITHUB_TOKEN = os.environ.get("GITHUB_TOKEN", "")  # Isi jika repo di-set Private
+
 
 def get_or_create_secret_key():
     """Mengambil SECRET_KEY dari ENV/.env, atau simpan permanen di instance/.secret_key."""
@@ -40,6 +47,15 @@ def get_or_create_secret_key():
     os.environ["SECRET_KEY"] = new_key
     return new_key
 
+def get_local_app_version():
+    version_file = os.path.join(BASE_DIR, "version.json")
+    if os.path.exists(version_file):
+        try:
+            with open(version_file, "r", encoding="utf-8") as f:
+                return str(json.load(f).get("version", "2.0.0")).strip()
+        except Exception:
+            pass
+    return os.environ.get("APP_VERSION", "2.0.0")
 
 class Config:
     SECRET_KEY = get_or_create_secret_key()

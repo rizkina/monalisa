@@ -1,0 +1,21 @@
+[
+  {
+    "version": "2.0.0",
+    "released_at": "2026-12-21",
+    "changelog": [
+      "Arsitektur produksi Konvensional (Waitress/Gunicorn) dan Docker Compose + Nginx HTTPS",
+      "Auto-generate sertifikat TLS ber-SAN offline & rute /ca.crt untuk kamera HP",
+      "Stock Opname akhir semester, status aset Afkir, serta Bahan & Sparepart",
+      "Backup & Restore universal (.json.gz) lintas SQLite, MariaDB, dan PostgreSQL",
+      "Notifikasi real-time & pengingat otomatis via Telegram Bot dan Webhook/WA",
+      "Fitur Cek Update & Update Aplikasi dari dashboard Admin"
+    ]
+  },
+  {
+    "version": "2.1.0",
+    "released_at": "2026-12-22",
+    "changelog": [
+      "Penambahan fitur update aplikasi"
+    ]
+  }
+]

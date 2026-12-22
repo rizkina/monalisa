@@ -26,6 +26,10 @@ from notif_service import (
     notify_event_damage, notify_event_borrow, notify_event_low_stock,
     build_daily_reminder_message
 )
+from update_manager import (
+    get_environment_info, get_local_version_info,
+    check_for_updates, perform_conventional_update
+)
 
 app = Flask(__name__)
 app.config.from_object(Config)
@@ -2492,6 +2496,49 @@ def notifikasi_kirim_rekap():
     ok, status = send_notification_message(msg, event_type="daily_reminder")
     flash(f"Rekap pengingat: {status}", "success" if ok else "danger")
     return redirect(url_for("notifikasi_page"))
+
+# ==================== CEK UPDATE & UPDATE APLIKASI ====================
+
+@app.route("/update")
+@roles_required("admin")
+def update_page():
+    env_info = get_environment_info()
+    local_info = get_local_version_info()
+    check_result = session.pop("last_update_check", None)
+    return render_template("update.html", env_info=env_info, local_info=local_info, check_result=check_result)
+
+
+@app.route("/update/check", methods=["POST"])
+@roles_required("admin")
+def update_check():
+    res = check_for_updates()
+    session["last_update_check"] = res
+    if not res.get("ok"):
+        flash(res.get("error", "Gagal mengecek update."), "danger")
+    elif res.get("has_update"):
+        flash(f"Tersedia versi baru: v{res['remote']['version']}!", "info")
+    else:
+        flash(f"Aplikasi sudah menggunakan versi terbaru (v{res['local']['version']}).", "success")
+    return redirect(url_for("update_page"))
+
+
+@app.route("/update/run", methods=["POST"])
+@roles_required("admin")
+def update_run():
+    try:
+        result = perform_conventional_update(init_database)
+        msg = (
+            f"Update selesai! Backup otomatis tersimpan di '{result['backup_file']}'. "
+            f"Git: {result['git_output']}."
+        )
+        if result["auto_reloaded"]:
+            msg += " Server sedang memuat ulang versi terbaru (tunggu 2 detik lalu refresh)."
+        else:
+            msg += " Silakan restart service/terminal agar kode terbaru aktif."
+        flash(msg, "success")
+    except Exception as err:
+        flash(f"Update gagal: {err}", "danger")
+    return redirect(url_for("update_page"))
 
 if __name__ == "__main__":
     init_database()
