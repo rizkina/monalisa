@@ -47,18 +47,44 @@ def get_or_create_secret_key():
     os.environ["SECRET_KEY"] = new_key
     return new_key
 
+def _parse_ver_tuple(v_str):
+    clean = str(v_str or "0.0.0").strip().lstrip("vV")
+    nums = []
+    for p in clean.split("."):
+        d = "".join(ch for ch in p if ch.isdigit())
+        nums.append(int(d) if d else 0)
+    while len(nums) < 3:
+        nums.append(0)
+    return tuple(nums[:3])
+
+
 def get_local_app_version():
     version_file = os.path.join(BASE_DIR, "version.json")
     if os.path.exists(version_file):
         try:
             with open(version_file, "r", encoding="utf-8") as f:
-                return str(json.load(f).get("version", "2.0.0")).strip()
+                data = json.load(f)
+            if isinstance(data, list):
+                items = [x for x in data if isinstance(x, dict) and x.get("version")]
+                if items:
+                    latest = max(items, key=lambda x: _parse_ver_tuple(x.get("version")))
+                    return str(latest.get("version", "2.0.0")).strip()
+            elif isinstance(data, dict) and data.get("version"):
+                return str(data.get("version")).strip()
         except Exception:
             pass
     return os.environ.get("APP_VERSION", "2.0.0")
 
 class Config:
     SECRET_KEY = get_or_create_secret_key()
+
+    APP_VERSION = get_local_app_version()
+    APP_COPYRIGHT = os.environ.get("APP_COPYRIGHT", "MONALISA — Rizki Nugroho Apriyanto")
+
+    # Konfigurasi Cek Update GitHub
+    GITHUB_REPO = os.environ.get("GITHUB_REPO", "rizkina/monalisa")
+    GITHUB_BRANCH = os.environ.get("GITHUB_BRANCH", "main")
+    GITHUB_TOKEN = os.environ.get("GITHUB_TOKEN", "")  # Isi jika repo di-set Private
 
     _db_url = os.environ.get("DATABASE_URL", "").strip()
     if _db_url.startswith("postgres://"):

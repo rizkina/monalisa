@@ -1,6 +1,6 @@
 # update_manager.py
 # Modul pengecekan versi GitHub (support repo public/private),
-# deteksi Docker vs Konvensional, dan auto-update konvensional dengan auto-backup dibuat bersama AI.
+# deteksi Docker vs Konvensional, dan auto-update konvensional dengan auto-backup.
 
 import json
 import os
@@ -32,16 +32,30 @@ def parse_semver(version_str):
     return tuple(parts[:3])
 
 
+def _extract_latest_release(raw_data):
+    """Mendukung format version.json baik berupa list riwayat rilis maupun dict tunggal."""
+    if isinstance(raw_data, list):
+        items = [item for item in raw_data if isinstance(item, dict) and item.get("version")]
+        if not items:
+            return {}
+        return max(items, key=lambda x: parse_semver(str(x.get("version"))))
+    if isinstance(raw_data, dict):
+        return raw_data
+    return {}
+
+
 def get_local_version_info():
     version_path = os.path.join(BASE_DIR, "version.json")
     if os.path.exists(version_path):
         try:
             with open(version_path, "r", encoding="utf-8") as f:
-                data = json.load(f)
+                raw_data = json.load(f)
+            latest = _extract_latest_release(raw_data)
+            if latest:
                 return {
-                    "version": str(data.get("version", current_app.config.get("APP_VERSION", "2.0.0"))),
-                    "released_at": data.get("released_at", "-"),
-                    "changelog": data.get("changelog", []),
+                    "version": str(latest.get("version", current_app.config.get("APP_VERSION", "2.0.0"))).strip(),
+                    "released_at": latest.get("released_at", "-"),
+                    "changelog": latest.get("changelog", []),
                 }
         except Exception:
             pass
@@ -77,7 +91,6 @@ def check_for_updates():
 
     try:
         if token:
-            # Untuk repository Private: gunakan GitHub Contents API dengan Accept raw
             url = f"https://api.github.com/repos/{repo}/contents/version.json"
             headers = {
                 "Authorization": f"Bearer {token}",
@@ -85,7 +98,6 @@ def check_for_updates():
             }
             resp = requests.get(url, params={"ref": branch}, headers=headers, timeout=6)
         else:
-            # Untuk repository Public
             url = f"https://raw.githubusercontent.com/{repo}/{branch}/version.json"
             resp = requests.get(url, timeout=6)
 
@@ -96,9 +108,16 @@ def check_for_updates():
                 "local": local_info,
             }
         resp.raise_for_status()
-        remote_data = resp.json()
+        remote_raw = resp.json()
+        remote_latest = _extract_latest_release(remote_raw)
+        if not remote_latest:
+            return {
+                "ok": False,
+                "error": "Format version.json di GitHub tidak valid atau kosong.",
+                "local": local_info,
+            }
 
-        remote_ver = str(remote_data.get("version", "0.0.0")).strip()
+        remote_ver = str(remote_latest.get("version", "0.0.0")).strip()
         has_update = parse_semver(remote_ver) > parse_semver(local_info["version"])
 
         return {
@@ -107,8 +126,8 @@ def check_for_updates():
             "local": local_info,
             "remote": {
                 "version": remote_ver,
-                "released_at": remote_data.get("released_at", "-"),
-                "changelog": remote_data.get("changelog", []),
+                "released_at": remote_latest.get("released_at", "-"),
+                "changelog": remote_latest.get("changelog", []),
             },
         }
     except requests.exceptions.RequestException as err:
@@ -123,8 +142,6 @@ def check_for_updates():
             "error": f"Kesalahan membaca data update: {str(err)[:150]}",
             "local": local_info,
         }
-
-
 def _schedule_process_reload():
     """Memuat ulang worker setelah HTTP response selesai dikirim ke browser."""
     def _reload():

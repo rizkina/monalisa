@@ -10,6 +10,9 @@ __pycache__/
 instance/
 *.sqlite
 *.sqlite3
+*.key
+*.crt
+*.pem
 
 # File dump JSON asli sekolah (jika ada untuk tes lokal)
 *real*.json

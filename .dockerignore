@@ -4,6 +4,7 @@ __pycache__/
 *.py[cod]
 .git/
 .env
+instance/
 instance/*.db
 instance/.secret_key
 deploy/certs/*.key

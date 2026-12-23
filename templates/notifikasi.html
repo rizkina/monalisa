@@ -1,0 +1,182 @@
+{% extends "base.html" %}
+{% block title %}Notifikasi & Pengingat - MONALISA{% endblock %}
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+    <div>
+        <h3 class="fw-bold mb-0"><i class="bi bi-bell me-2 text-primary"></i>Notifikasi & Pengingat Otomatis</h3>
+        <small class="text-muted">Integrasi Telegram Bot & Webhook/WhatsApp Gateway untuk teknisi dan kepala lab.</small>
+    </div>
+    <div class="d-flex flex-wrap gap-2">
+        <form method="POST" action="{{ url_for('notifikasi_test') }}">
+            <button type="submit" class="btn btn-outline-info btn-sm">
+                <i class="bi bi-send-check me-1"></i>Kirim Pesan Tes
+            </button>
+        </form>
+        <form method="POST" action="{{ url_for('notifikasi_kirim_rekap') }}">
+            <button type="submit" class="btn btn-success btn-sm">
+                <i class="bi bi-megaphone me-1"></i>Kirim Rekap Sekarang
+            </button>
+        </form>
+    </div>
+</div>
+
+<div class="row g-4">
+    <!-- Kolom Kiri: Form Pengaturan Kanal & Pemicu -->
+    <div class="col-lg-7">
+        <div class="card border-0 shadow-sm">
+            <div class="card-header bg-white py-3">
+                <h6 class="fw-bold mb-0">Konfigurasi Kanal Notifikasi</h6>
+            </div>
+            <div class="card-body small">
+                <form method="POST" action="{{ url_for('notifikasi_save') }}">
+                    <!-- 1. Telegram -->
+                    <h6 class="fw-bold text-primary mb-2"><i class="bi bi-telegram me-1"></i>1. Telegram Bot (Gratis & Resmi)</h6>
+                    <div class="form-check form-switch mb-2">
+                        <input class="form-check-input" type="checkbox" name="telegram_enabled" value="1" id="tgEn" {% if cfg.telegram_enabled %}checked{% endif %}>
+                        <label class="form-check-label fw-semibold" for="tgEn">Aktifkan Notifikasi Telegram</label>
+                    </div>
+                    <div class="row g-2 mb-3">
+                        <div class="col-md-7">
+                            <label class="form-label">Bot Token (dari @BotFather)</label>
+                            <div class="input-group input-group-sm">
+                                <input type="password" name="telegram_bot_token" id="tgTokenInput" class="form-control"
+                                       placeholder="{% if cfg.telegram_bot_token %}Token tersimpan (kosongkan jika tidak diubah){% else %}123456:ABC-DEF...{% endif %}">
+                                <button class="btn btn-outline-secondary toggle-secret" type="button" data-target="tgTokenInput" title="Tampilkan/Sembunyikan">
+                                    <i class="bi bi-eye"></i>
+                                </button>
+                            </div>
+                        </div>
+                        <div class="col-md-5">
+                            <label class="form-label">Chat ID / Grup Lab</label>
+                            <input type="text" name="telegram_chat_id" class="form-control form-control-sm"
+                                   value="{{ cfg.telegram_chat_id or '' }}" placeholder="-100123456789">
+                        </div>
+                    </div>
+
+                    <hr>
+
+                    <!-- 2. Webhook / WhatsApp Gateway -->
+                    <h6 class="fw-bold text-success mb-2"><i class="bi bi-whatsapp me-1"></i>2. Webhook / WhatsApp Gateway (Fonnte / WAHA / n8n)</h6>
+                    <div class="form-check form-switch mb-2">
+                        <input class="form-check-input" type="checkbox" name="webhook_enabled" value="1" id="whEn" {% if cfg.webhook_enabled %}checked{% endif %}>
+                        <label class="form-check-label fw-semibold" for="whEn">Aktifkan Webhook / WA Gateway</label>
+                    </div>
+                    <div class="mb-2">
+                        <label class="form-label">Endpoint URL Webhook</label>
+                        <input type="text" name="webhook_url" class="form-control form-control-sm"
+                               value="{{ cfg.webhook_url or '' }}" placeholder="https://api.fonnte.com/send atau http://waha:3000/api/sendText">
+                    </div>
+                    <div class="row g-2 mb-3">
+                        <div class="col-md-6">
+                            <label class="form-label">API Token / Authorization</label>
+                            <div class="input-group input-group-sm">
+                                <input type="password" name="webhook_token" id="whTokenInput" class="form-control"
+                                       placeholder="{% if cfg.webhook_token %}Token tersimpan (kosongkan jika tetap){% else %}Opsional{% endif %}">
+                                <button class="btn btn-outline-secondary toggle-secret" type="button" data-target="whTokenInput" title="Tampilkan/Sembunyikan">
+                                    <i class="bi bi-eye"></i>
+                                </button>
+                            </div>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label">Nomor / ID Grup Tujuan</label>
+                            <input type="text" name="webhook_target" class="form-control form-control-sm"
+                                   value="{{ cfg.webhook_target or '' }}" placeholder="6281234567890">
+                        </div>
+                    </div>
+
+                    <hr>
+
+                    <!-- 3. Pemicu & Batas Waktu -->
+                    <h6 class="fw-bold mb-2"><i class="bi bi-sliders me-1 text-dark"></i>3. Pemicu & Batas Pengingat</h6>
+                    <div class="form-check mb-1">
+                        <input class="form-check-input" type="checkbox" name="notify_on_damage" value="1" id="nDmg" {% if cfg.notify_on_damage %}checked{% endif %}>
+                        <label class="form-check-label" for="nDmg">Kirim langsung saat ada Laporan Kerusakan / Pengembalian Rusak Berat</label>
+                    </div>
+                    <div class="form-check mb-1">
+                        <input class="form-check-input" type="checkbox" name="notify_on_low_stock" value="1" id="nStock" {% if cfg.notify_on_low_stock %}checked{% endif %}>
+                        <label class="form-check-label" for="nStock">Kirim langsung saat Stok Bahan mencapai batas minimum</label>
+                    </div>
+                    <div class="form-check mb-2">
+                        <input class="form-check-input" type="checkbox" name="notify_on_borrow" value="1" id="nBorrow" {% if cfg.notify_on_borrow %}checked{% endif %}>
+                        <label class="form-check-label" for="nBorrow">Kirim langsung setiap ada Peminjaman Alat baru</label>
+                    </div>
+                    <div class="row align-items-center mb-3 mt-2">
+                        <div class="col-auto">
+                            <label class="form-label mb-0" for="overdueHours">Batas pengingat pinjaman belum kembali (jam):</label>
+                        </div>
+                        <div class="col-4 col-sm-2">
+                            <input type="number" name="overdue_hours" id="overdueHours" class="form-control form-control-sm"
+                                   min="1" max="720" value="{{ cfg.overdue_hours or 8 }}">
+                        </div>
+                    </div>
+
+                    <button type="submit" class="btn btn-primary btn-sm">
+                        <i class="bi bi-save me-1"></i>Simpan Pengaturan Notifikasi
+                    </button>
+                    <span class="text-muted ms-2" style="font-size: 11px;">Simpan pengaturan terlebih dahulu sebelum menekan tombol "Kirim Pesan Tes".</span>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- Kolom Kanan: Status, Panduan Telegram, & Jadwal Otomatis -->
+    <div class="col-lg-5">
+        <div class="card border-0 shadow-sm mb-3">
+            <div class="card-header bg-white py-2">
+                <h6 class="fw-bold mb-0 small"><i class="bi bi-activity me-1 text-success"></i>Status Pengiriman Terakhir</h6>
+            </div>
+            <div class="card-body small">
+                <div class="bg-light p-2 rounded border">
+                    <div><strong>Status:</strong> {{ cfg.last_sent_status or 'Belum pernah mengirim' }}</div>
+                    <div class="text-muted"><strong>Waktu:</strong> {{ cfg.last_sent_at.strftime('%d/%m/%Y %H:%M UTC') if cfg.last_sent_at else '-' }}</div>
+                </div>
+            </div>
+        </div>
+
+        <div class="card border-0 shadow-sm mb-3">
+            <div class="card-header bg-white py-2">
+                <h6 class="fw-bold mb-0 small"><i class="bi bi-question-circle me-1 text-primary"></i>Cara Cepat Setup Bot Telegram</h6>
+            </div>
+            <div class="card-body small text-muted">
+                <ol class="mb-0 ps-3">
+                    <li>Buka Telegram, cari <strong>@BotFather</strong> $\rightarrow$ ketik <code>/newbot</code> $\rightarrow$ salin <strong>Bot Token</strong>.</li>
+                    <li>Tambahkan bot tersebut ke grup Teknisi Lab (atau klik <em>Start</em> di chat bot jika untuk pribadi).</li>
+                    <li>Cek <strong>Chat ID</strong> lewat <code>@userinfobot</code> atau buka <code>https://api.telegram.org/bot&lt;TOKEN&gt;/getUpdates</code>.</li>
+                    <li>Masukkan Token &amp; Chat ID di samping $\rightarrow$ <strong>Simpan</strong> $\rightarrow$ klik <strong>Kirim Pesan Tes</strong>.</li>
+                </ol>
+            </div>
+        </div>
+
+        <div class="card border-0 shadow-sm">
+            <div class="card-header bg-white py-2">
+                <h6 class="fw-bold mb-0 small"><i class="bi bi-clock-history me-1 text-dark"></i>Jadwal Pengingat Otomatis (Jam Pulang)</h6>
+            </div>
+            <div class="card-body small">
+                <p class="text-muted mb-2">Jadwalkan perintah berikut setiap Senin–Jumat pukul 15:30 WIB:</p>
+                <div class="mb-2">
+                    <strong>Docker (Linux Host Cron):</strong>
+                    <pre class="bg-light border p-2 rounded mt-1 mb-0" style="font-size: 11px;">30 15 * * 1-5 docker exec netlab-tkj-web flask send-reminders</pre>
+                </div>
+                <div>
+                    <strong>Konvensional (Linux Cron / Windows Task Scheduler):</strong>
+                    <pre class="bg-light border p-2 rounded mt-1 mb-0" style="font-size: 11px;">flask send-reminders</pre>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+    document.querySelectorAll(".toggle-secret").forEach((btn) => {
+        btn.addEventListener("click", () => {
+            const input = document.getElementById(btn.dataset.target);
+            const icon = btn.querySelector("i");
+            const isHidden = input.type === "password";
+            input.type = isHidden ? "text" : "password";
+            icon.className = isHidden ? "bi bi-eye-slash" : "bi bi-eye";
+        });
+    });
+</script>
+{% endblock %}

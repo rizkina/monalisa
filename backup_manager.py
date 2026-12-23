@@ -1,7 +1,6 @@
 # backup_manager.py
-# Catatan CS50 AI Policy: Modul backup & restore lintas DBMS (SQLite, MariaDB, PostgreSQL)
+# Modul backup & restore lintas DBMS (SQLite, MariaDB, PostgreSQL)
 # dengan urutan dependensi foreign key, kompresi gzip, retensi otomatis, dan reset sequence PostgreSQL
-# dirancang bersama AI.
 
 import gzip
 import json
