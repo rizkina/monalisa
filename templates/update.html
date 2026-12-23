@@ -34,38 +34,10 @@
                         <th>Lingkungan</th>
                         <td>
                             {% if env_info.in_docker %}
-                                {% if docker_status and docker_status.pending %}
-                                    <div class="alert alert-warning py-2">
-                                        <span class="spinner-border spinner-border-sm me-1"></span>
-                                        <strong>Permintaan update sedang menunggu / diproses oleh Host Watcher...</strong>
-                                        Tunggu ±20–40 detik lalu refresh halaman ini.
-                                    </div>
-                                {% endif %}
-
-                                <form method="POST" action="{{ url_for('update_run') }}" class="mb-3"
-                                    onsubmit="return confirm('Aplikasi akan membuat backup database lalu memicu rebuild container Docker. Lanjutkan?');">
-                                    <input type="hidden" name="target_version" value="{{ check_result.remote.version if check_result and check_result.ok else '' }}">
-                                    <button type="submit" class="btn btn-success btn-sm" {% if docker_status and docker_status.pending %}disabled{% endif %}>
-                                        <i class="bi bi-cloud-download me-1"></i>Backup &amp; Update Aplikasi Sekarang
-                                    </button>
-                                </form>
-
-                                {% if docker_status and docker_status.last_log %}
-                                <div class="mb-3">
-                                    <strong class="d-block mb-1">Log Update Host Terakhir:</strong>
-                                    <pre class="bg-light border p-2 rounded mb-0" style="font-size: 11px; max-height: 140px; overflow-y: auto;">{{ docker_status.last_log }}</pre>
-                                </div>
-                                {% endif %}
-
-                                <details class="border rounded p-2 bg-light">
-                                    <summary class="fw-semibold text-dark" style="cursor: pointer;">
-                                        Pengaturan 1x Host Watcher (agar tombol di atas berjalan otomatis)
-                                    </summary>
-                                    <div class="mt-2 text-muted">
-                                        <p class="mb-1"><strong>Linux Server (systemd.path):</strong> Aktifkan service <code>monalisa-updater.path</code> (lihat README / script <code>deploy/host_update_runner.sh</code>).</p>
-                                        <p class="mb-0"><strong>Windows Docker Desktop:</strong> Jalankan <code>.\deploy\watch_update.ps1</code> di latar belakang.</p>
-                                    </div>
-                                </details>
+                                <span class="badge bg-info text-dark">Docker Container</span>
+                            {% else %}
+                                <span class="badge bg-secondary">Sistem Konvensional</span>
+                            {% endif %}
                         </td>
                     </tr>
                     <tr>
@@ -128,28 +100,43 @@
                 {% endif %}
 
                 {% if env_info.in_docker %}
-                    <div class="border rounded p-3 bg-light">
-                        <div class="fw-bold text-dark mb-1"><i class="bi bi-box-seam me-1 text-info"></i>Cara Update di Lingkungan Docker</div>
-                        <p class="text-muted mb-2">
-                            Demi keamanan container, update image Docker dijalankan dari terminal server host agar sekaligus memperbarui container <code>web</code> dan <code>nginx</code>.
-                        </p>
-                        <div class="mb-2">
-                            <strong>Linux Server:</strong>
-                            <pre class="bg-white border p-2 rounded mt-1 mb-0" style="font-size: 11px;">./deploy/update.sh</pre>
+                    {% if docker_status and docker_status.pending %}
+                        <div class="alert alert-warning py-2">
+                            <span class="spinner-border spinner-border-sm me-1"></span>
+                            <strong>Permintaan update sedang menunggu / diproses oleh Host Watcher...</strong>
+                            Tunggu ±20–40 detik lalu refresh halaman ini.
                         </div>
-                        <div class="mb-2">
-                            <strong>Windows PowerShell:</strong>
-                            <pre class="bg-white border p-2 rounded mt-1 mb-0" style="font-size: 11px;">.\deploy\update.ps1</pre>
-                        </div>
-                        <div class="text-muted mt-2" style="font-size: 11px;">
-                            *(Kedua script otomatis membuat backup database dulu sebelum melakukan <code>git pull</code> dan <code>docker compose up -d --build</code>).*
-                        </div>
+                    {% endif %}
+
+                    <form method="POST" action="{{ url_for('update_run') }}" class="mb-3"
+                          onsubmit="return confirm('Aplikasi akan membuat backup database lalu memicu rebuild container Docker. Lanjutkan?');">
+                        <input type="hidden" name="target_version" value="{{ check_result.remote.version if check_result and check_result.ok else '' }}">
+                        <button type="submit" class="btn btn-success btn-sm" {% if docker_status and docker_status.pending %}disabled{% endif %}>
+                            <i class="bi bi-cloud-download me-1"></i>Backup &amp; Update Aplikasi Sekarang
+                        </button>
+                    </form>
+
+                    {% if docker_status and docker_status.last_log %}
+                    <div class="mb-3">
+                        <strong class="d-block mb-1">Log Update Host Terakhir:</strong>
+                        <pre class="bg-light border p-2 rounded mb-0" style="font-size: 11px; max-height: 140px; overflow-y: auto;">{{ docker_status.last_log }}</pre>
                     </div>
+                    {% endif %}
+
+                    <details class="border rounded p-2 bg-light">
+                        <summary class="fw-semibold text-dark" style="cursor: pointer;">
+                            Pengaturan 1x Host Watcher (agar tombol di atas berjalan otomatis)
+                        </summary>
+                        <div class="mt-2 text-muted">
+                            <p class="mb-1"><strong>Linux Server (systemd.path):</strong> Aktifkan <code>monalisa-updater.path</code> bersama script <code>deploy/host_update_runner.sh</code>.</p>
+                            <p class="mb-0"><strong>Windows Docker Desktop:</strong> Jalankan <code>.\deploy\watch_update.ps1</code> di latar belakang.</p>
+                        </div>
+                    </details>
                 {% elif env_info.can_auto_update %}
                     <form method="POST" action="{{ url_for('update_run') }}"
                           onsubmit="return confirm('Sistem akan membuat backup database otomatis, lalu menarik pembaruan dari GitHub dan me-restart server. Lanjutkan?');">
                         <button type="submit" class="btn btn-success btn-sm">
-                            <i class="bi bi-cloud-download me-1"></i>Backup & Update Aplikasi Sekarang
+                            <i class="bi bi-cloud-download me-1"></i>Backup &amp; Update Aplikasi Sekarang
                         </button>
                     </form>
                 {% else %}

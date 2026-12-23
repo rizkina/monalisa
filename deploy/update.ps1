@@ -1,7 +1,7 @@
 $ErrorActionPreference = "Stop"
 
 Write-Host "[1/4] Membuat backup database sebelum update..."
-docker exec netlab-tkj-web flask backup-db
+docker exec monalisa-web flask backup-db
 
 Write-Host "[2/4] Menarik kode terbaru dari GitHub..."
 git pull --ff-only

@@ -43,8 +43,8 @@ def _ensure_root_ca(ca_key_path, ca_crt_path):
     ca_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     subject = issuer = x509.Name([
         x509.NameAttribute(NameOID.COUNTRY_NAME, "ID"),
-        x509.NameAttribute(NameOID.ORGANIZATION_NAME, "NetLab TKJ Local CA"),
-        x509.NameAttribute(NameOID.COMMON_NAME, "NetLab TKJ Root CA"),
+        x509.NameAttribute(NameOID.ORGANIZATION_NAME, "Monalisa Local CA"),
+        x509.NameAttribute(NameOID.COMMON_NAME, "Monalisa Root CA"),
     ])
 
     now = datetime.now(timezone.utc)
@@ -98,7 +98,7 @@ def generate_server_cert(force=False):
 
     # Kumpulkan daftar IP & Domain untuk Subject Alternative Name (SAN)
     san_entries = []
-    domains = {"localhost", "netlab-tkj.local"}
+    domains = {"localhost", "monalisa.local"}
     extra_domains = os.environ.get("CERT_SAN_DOMAINS", "").strip()
     for d in extra_domains.split(","):
         if d.strip():
@@ -123,8 +123,8 @@ def generate_server_cert(force=False):
 
     subject = x509.Name([
         x509.NameAttribute(NameOID.COUNTRY_NAME, "ID"),
-        x509.NameAttribute(NameOID.ORGANIZATION_NAME, "NetLab TKJ Server"),
-        x509.NameAttribute(NameOID.COMMON_NAME, "netlab-tkj.local"),
+        x509.NameAttribute(NameOID.ORGANIZATION_NAME, "Monalisa Server"),
+        x509.NameAttribute(NameOID.COMMON_NAME, "monalisa.local"),
     ])
 
     now = datetime.now(timezone.utc)
