@@ -19,7 +19,14 @@
       "Perbaikan wajib mengubah password saat pertama kali login",
       "Penambahan fitur reset password",
       "Penambahan fitur export excel",
-      "Perbaikan query dan optimalisasi race condition saat peminjaman"
+      "Perbaikan query dan optimalisasi race condittion saat peminjaman"
+    ]
+  }
+  {
+    "version": "2.1.1",
+    "released_at": "2026-12-23",
+    "changelog": [
+      "Perbaikan minor akses tamu"
     ]
   }
 ]

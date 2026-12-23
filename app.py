@@ -1322,8 +1322,8 @@ def akses_list():
     gtk_list = Gtk.query.filter_by(is_active=True).order_by(Gtk.nama.asc()).all()
     delegasi_map = {d.gtk_id: d.role for d in RoleDelegasi.query.all()}
     tamu_list = Tamu.query.order_by(Tamu.created_at.desc()).all()
-    akun_siswa_map = {
-        a.siswa_id: a for a in AkunPortal.query.filter_by(tipe_akun="siswa").all() if a.siswa_id
+    akun_gtk_map = {
+        a.gtk_id: a for a in AkunPortal.query.filter_by(tipe_akun="guru").all() if a.gtk_id
     }
     return render_template(
         "akses.html",
@@ -1331,7 +1331,7 @@ def akses_list():
         delegasi_map=delegasi_map,
         role_labels=ROLE_LABELS,
         tamu_list=tamu_list,
-        akun_siswa_map=akun_siswa_map,
+        akun_gtk_map=akun_gtk_map,
     )
 
 
