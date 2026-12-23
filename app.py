@@ -2714,24 +2714,6 @@ def update_check():
     return redirect(url_for("update_page"))
 
 
-@app.route("/update/run", methods=["POST"])
-@roles_required("admin")
-def update_run():
-    try:
-        result = perform_conventional_update(init_database)
-        msg = (
-            f"Update selesai! Backup otomatis tersimpan di '{result['backup_file']}'. "
-            f"Git: {result['git_output']}."
-        )
-        if result["auto_reloaded"]:
-            msg += " Server sedang memuat ulang versi terbaru (tunggu 2 detik lalu refresh)."
-        else:
-            msg += " Silakan restart service/terminal agar kode terbaru aktif."
-        flash(msg, "success")
-    except Exception as err:
-        flash(f"Update gagal: {err}", "danger")
-    return redirect(url_for("update_page"))
-
 @app.route("/laporan/export-excel")
 @roles_required("admin", "kaprog", "kepsek", "teknisi")
 def laporan_export_excel():
