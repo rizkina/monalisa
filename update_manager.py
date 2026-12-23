@@ -13,8 +13,11 @@ import requests
 from flask import current_app
 
 from backup_manager import create_backup
-from config import BASE_DIR
+from datetime import datetime, timezone
+from config import BASE_DIR, INSTANCE_DIR
 
+UPDATE_TRIGGER_FILE = os.path.join(INSTANCE_DIR, ".update_request")
+UPDATE_LOG_FILE = os.path.join(INSTANCE_DIR, ".update_last_log")
 
 def is_running_in_docker():
     return os.path.exists("/.dockerenv") or os.environ.get("RUNNING_IN_DOCKER") == "1"
@@ -226,3 +229,30 @@ def perform_conventional_update(init_db_fn):
         "git_output": pull.stdout.strip() or "Already up to date.",
         "auto_reloaded": auto_reloaded,
     }
+
+def request_docker_update(requested_by="admin", target_version=""):
+    """Membuat backup otomatis lalu menulis file trigger update untuk Host Watcher."""
+    backup_fname, _ = create_backup()
+    os.makedirs(INSTANCE_DIR, exist_ok=True)
+    payload = {
+        "requested_by": requested_by,
+        "target_version": target_version,
+        "backup_file": backup_fname,
+        "requested_at": datetime.now(timezone.utc).isoformat(),
+    }
+    with open(UPDATE_TRIGGER_FILE, "w", encoding="utf-8") as f:
+        json.dump(payload, f)
+    return backup_fname
+
+
+def get_docker_update_status():
+    """Membaca apakah ada update yang sedang antre dan log hasil update host terakhir."""
+    pending = os.path.exists(UPDATE_TRIGGER_FILE)
+    last_log = ""
+    if os.path.exists(UPDATE_LOG_FILE):
+        try:
+            with open(UPDATE_LOG_FILE, "r", encoding="utf-8") as f:
+                last_log = f.read().strip()
+        except OSError:
+            pass
+    return {"pending": pending, "last_log": last_log}

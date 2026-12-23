@@ -30,7 +30,8 @@ from notif_service import (
 )
 from update_manager import (
     get_environment_info, get_local_version_info,
-    check_for_updates, perform_conventional_update
+    check_for_updates, perform_conventional_update,
+    request_docker_update, get_docker_update_status
 )
 
 app = Flask(__name__)
@@ -2657,7 +2658,46 @@ def update_page():
     env_info = get_environment_info()
     local_info = get_local_version_info()
     check_result = session.pop("last_update_check", None)
-    return render_template("update.html", env_info=env_info, local_info=local_info, check_result=check_result)
+    docker_status = get_docker_update_status() if env_info["in_docker"] else None
+    return render_template(
+        "update.html",
+        env_info=env_info,
+        local_info=local_info,
+        check_result=check_result,
+        docker_status=docker_status,
+    )
+
+
+@app.route("/update/run", methods=["POST"])
+@roles_required("admin")
+def update_run():
+    env_info = get_environment_info()
+    target_ver = request.form.get("target_version", "").strip()
+    try:
+        if env_info["in_docker"]:
+            backup_fname = request_docker_update(
+                requested_by=session.get("nama_lengkap", "Admin"),
+                target_version=target_ver,
+            )
+            flash(
+                f"Backup otomatis dibuat ({backup_fname}) dan sinyal update telah dikirim ke Host Server! "
+                "Jika Host Watcher aktif, server akan rebuild otomatis dalam ±20–40 detik. Silakan refresh halaman.",
+                "info",
+            )
+        else:
+            result = perform_conventional_update(init_database)
+            msg = (
+                f"Update selesai! Backup otomatis tersimpan di '{result['backup_file']}'. "
+                f"Git: {result['git_output']}."
+            )
+            if result["auto_reloaded"]:
+                msg += " Server sedang memuat ulang versi terbaru (tunggu 2 detik lalu refresh)."
+            else:
+                msg += " Silakan restart service/terminal agar kode terbaru aktif."
+            flash(msg, "success")
+    except Exception as err:
+        flash(f"Update gagal: {err}", "danger")
+    return redirect(url_for("update_page"))
 
 
 @app.route("/update/check", methods=["POST"])

@@ -28,5 +28,12 @@
     "changelog": [
       "Perbaikan minor akses tamu"
     ]
+  },
+  {
+    "version": "2.1.5",
+    "released_at": "2026-12-23",
+    "changelog": [
+      "Perbaikan update aplikasi"
+    ]
   }
 ]
