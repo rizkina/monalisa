@@ -8,8 +8,10 @@ from backup_manager import (
     create_backup, list_backups, resolve_backup_path,
     restore_from_file, restore_from_stream, reset_database_data
 )
-from sqlalchemy import inspect, text
+from sqlalchemy import inspect, text, event
 from sqlalchemy.orm import joinedload
+from sqlalchemy.engine import Engine
+from excel_export import build_xlsx_download
 from werkzeug.security import generate_password_hash, check_password_hash
 from werkzeug.middleware.proxy_fix import ProxyFix
 
@@ -34,6 +36,16 @@ from update_manager import (
 app = Flask(__name__)
 app.config.from_object(Config)
 db.init_app(app)
+
+@event.listens_for(Engine, "connect")
+def _configure_sqlite_concurrency(dbapi_connection, connection_record):
+    if type(dbapi_connection).__module__.startswith("sqlite3"):
+        cursor = dbapi_connection.cursor()
+        cursor.execute("PRAGMA journal_mode=WAL;")
+        cursor.execute("PRAGMA busy_timeout=10000;")
+        cursor.execute("PRAGMA foreign_keys=ON;")
+        cursor.close()
+
 app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1, x_prefix=1)
 
 DEFAULT_KATEGORI_BARANG = [
@@ -196,7 +208,15 @@ def roles_required(*allowed_roles):
         return decorated_function
     return decorator
 
-
+@app.before_request
+def enforce_password_change():
+    """Memaksa pengguna yang masih memakai password default untuk menggantinya terlebih dahulu."""
+    if "user_id" in session and session.get("must_change_password"):
+        allowed_endpoints = {"profil", "logout", "health_check", "download_root_ca", "static"}
+        if request.endpoint and request.endpoint not in allowed_endpoints:
+            flash("Demi keamanan, Anda wajib mengganti password default sebelum mengakses menu lain.", "warning")
+            return redirect(url_for("profil"))
+        
 def get_nama_peminjam(p):
     """Mengembalikan nama dan keterangan peminjam (mengutamakan snapshot historis saat pinjam)."""
     if p.peminjam_tipe == "guru" and p.guru:
@@ -253,6 +273,11 @@ def login():
                 session["username"] = user.username
                 session["nama_lengkap"] = user.nama_lengkap
                 session["role"] = user.role
+                force_chg = bool(user.must_change_password) or (user.username == "admin" and password == "admin123")
+                session["must_change_password"] = force_chg
+                if force_chg:
+                    return redirect(url_for("profil"))
+
                 flash(f"Selamat datang, {user.nama_lengkap}!", "success")
                 return redirect(url_for("dashboard"))
 
@@ -270,6 +295,7 @@ def login():
                     akun = AkunPortal(
                         tipe_akun="guru",
                         gtk_id=gtk.id,
+                        must_change_password=True,
                         password_hash=generate_password_hash(password),
                     )
                     db.session.add(akun)
@@ -287,6 +313,9 @@ def login():
                     session["username"] = identifier
                     session["nama_lengkap"] = gtk.nama
                     session["role"] = role
+                    session["must_change_password"] = bool(akun.must_change_password)
+                    if session["must_change_password"]:
+                        return redirect(url_for("profil"))
                     flash(f"Selamat datang, {gtk.nama} (Role: {role.upper()})!", "success")
                     return redirect(url_for("dashboard"))
 
@@ -302,6 +331,7 @@ def login():
                     akun = AkunPortal(
                         tipe_akun="siswa",
                         siswa_id=siswa.id,
+                        must_change_password=True,
                         password_hash=generate_password_hash(password),
                     )
                     db.session.add(akun)
@@ -317,6 +347,9 @@ def login():
                     session["nama_lengkap"] = siswa.nama
                     session["info_kelas"] = siswa.nama_rombel or "-"
                     session["role"] = "siswa"
+                    session["must_change_password"] = bool(akun.must_change_password)
+                    if session["must_change_password"]:
+                        return redirect(url_for("profil"))
                     flash(f"Selamat datang, {siswa.nama} ({siswa.nama_rombel or '-'})!", "success")
                     return redirect(url_for("dashboard"))
 
@@ -334,6 +367,9 @@ def login():
                 session["username"] = tamu.kode_tamu
                 session["nama_lengkap"] = f"{tamu.nama} ({tamu.instansi})"
                 session["role"] = "tamu"
+                session["must_change_password"] = bool(tamu.must_change_password)
+                if session["must_change_password"]:
+                    return redirect(url_for("profil"))
                 flash(f"Selamat datang, {tamu.nama}!", "success")
                 return redirect(url_for("dashboard"))
 
@@ -355,8 +391,16 @@ def profil():
     if request.method == "POST":
         pass_lama = request.form.get("password_lama", "")
         pass_baru = request.form.get("password_baru", "")
-        if len(pass_baru) < 4:
-            flash("Password baru minimal 4 karakter.", "warning")
+        konfirmasi = request.form.get("password_konfirmasi", "")
+
+        if len(pass_baru) < 6:
+            flash("Password baru minimal 6 karakter.", "warning")
+            return redirect(url_for("profil"))
+        if konfirmasi and pass_baru != konfirmasi:
+            flash("Konfirmasi password baru tidak cocok.", "danger")
+            return redirect(url_for("profil"))
+        if pass_baru == pass_lama or pass_baru == session.get("username"):
+            flash("Password baru tidak boleh sama dengan password lama atau ID login Anda.", "warning")
             return redirect(url_for("profil"))
 
         actor = session.get("actor_type")
@@ -367,6 +411,7 @@ def profil():
                 flash("Password lama tidak cocok.", "danger")
                 return redirect(url_for("profil"))
             u.password_hash = generate_password_hash(pass_baru)
+            u.must_change_password = False
         elif actor in ("gtk", "siswa"):
             if actor == "gtk":
                 akun = AkunPortal.query.filter_by(tipe_akun="guru", gtk_id=session["gtk_id"]).first()
@@ -376,19 +421,21 @@ def profil():
                 flash("Password lama tidak cocok.", "danger")
                 return redirect(url_for("profil"))
             akun.password_hash = generate_password_hash(pass_baru)
+            akun.must_change_password = False
         elif actor == "tamu":
             t = Tamu.query.get_or_404(session["tamu_id"])
             if not check_password_hash(t.password_hash, pass_lama):
                 flash("Password lama tidak cocok.", "danger")
                 return redirect(url_for("profil"))
             t.password_hash = generate_password_hash(pass_baru)
+            t.must_change_password = False
 
         db.session.commit()
-        flash("Password berhasil diperbarui.", "success")
-        return redirect(url_for("profil"))
+        session["must_change_password"] = False
+        flash("Password berhasil diperbarui! Akun Anda kini siap digunakan.", "success")
+        return redirect(url_for("dashboard"))
 
     return render_template("profil.html")
-
 
 # ==================== DASHBOARD & DIREKTORI DAPODIK ====================
 
@@ -454,7 +501,11 @@ def direktori():
             query = query.filter(db.or_(Rombel.nama.ilike(like), Rombel.jurusan.ilike(like)))
         rows = query.order_by(Rombel.nama).limit(200).all()
 
-    return render_template("direktori.html", tab=tab, q=q, counts=counts, rows=rows)
+    akun_siswa_map = {
+        a.siswa_id: a for a in AkunPortal.query.filter_by(tipe_akun="siswa").all() if a.siswa_id
+    }
+
+    return render_template("direktori.html", tab=tab, q=q, counts=counts, rows=rows, akun_siswa_map=akun_siswa_map)
 
 
 # ==================== SERVER DAPODIK ====================
@@ -1055,21 +1106,37 @@ def peminjaman_pinjam():
 @app.route("/peminjaman/kembali/<int:pinjam_id>", methods=["POST"])
 @roles_required("admin", "kaprog", "teknisi")
 def peminjaman_kembali(pinjam_id):
-    pinjam = Peminjaman.query.get_or_404(pinjam_id)
-    if pinjam.status_pinjam != "Aktif":
+    kondisi = request.form.get("kondisi_kembali", "Baik").strip()[:30]
+    catatan_rusak = request.form.get("catatan_rusak", "").strip()
+    now_utc = utc_now()
+
+    # Atomic lock: mencegah race condition jika tombol Kembalikan diklik ganda bersamaan
+    locked_pinjam = Peminjaman.query.filter_by(id=pinjam_id, status_pinjam="Aktif").update({
+        "status_pinjam": "Dikembalikan",
+        "tanggal_kembali": now_utc,
+        "kondisi_kembali": kondisi,
+    })
+    if locked_pinjam == 0:
+        db.session.rollback()
+        Peminjaman.query.get_or_404(pinjam_id)
         flash("Transaksi ini sudah dikembalikan sebelumnya.", "info")
         return redirect(url_for("peminjaman_list"))
 
-    kondisi = request.form.get("kondisi_kembali", "Baik").strip()[:30]
-    catatan_rusak = request.form.get("catatan_rusak", "").strip()
-
-    pinjam.status_pinjam = "Dikembalikan"
-    pinjam.tanggal_kembali = utc_now()
-    pinjam.kondisi_kembali = kondisi
+    pinjam = (
+        Peminjaman.query.options(
+            joinedload(Peminjaman.barang),
+            joinedload(Peminjaman.siswa),
+            joinedload(Peminjaman.guru),
+            joinedload(Peminjaman.tamu),
+        )
+        .filter_by(id=pinjam_id)
+        .first()
+    )
 
     barang = pinjam.barang
     barang.kondisi = kondisi
     nama_peminjam = get_nama_peminjam(pinjam)
+    damage_alert = None
 
     if kondisi == "Rusak Berat":
         active_sem = get_active_semester()
@@ -1083,16 +1150,20 @@ def peminjaman_kembali(pinjam_id):
             semester_label=active_sem.label,
         )
         db.session.add(tiket)
-        notify_event_damage(barang.kode_aset, barang.nama_barang, tiket.pelapor, tiket.keluhan)
+        damage_alert = (barang.kode_aset, barang.nama_barang, tiket.pelapor, tiket.keluhan)
         msg = f"Barang '{barang.kode_aset}' dikembalikan Rusak Berat dan otomatis masuk antrean Perbaikan."
     else:
         barang.status = "Tersedia"
         msg = f"Barang '{barang.kode_aset}' telah dikembalikan (kondisi: {kondisi})."
 
+    # Commit transaksi DB dulu sebelum mengirim notifikasi HTTP agar lock DB tidak tertahan
     db.session.commit()
+
+    if damage_alert:
+        notify_event_damage(*damage_alert)
+
     flash(msg, "success" if kondisi == "Baik" else "warning")
     return redirect(url_for("peminjaman_list"))
-
 
 @app.route("/perbaikan")
 @roles_required("admin", "kaprog", "kepsek", "teknisi")
@@ -1251,12 +1322,16 @@ def akses_list():
     gtk_list = Gtk.query.filter_by(is_active=True).order_by(Gtk.nama.asc()).all()
     delegasi_map = {d.gtk_id: d.role for d in RoleDelegasi.query.all()}
     tamu_list = Tamu.query.order_by(Tamu.created_at.desc()).all()
+    akun_siswa_map = {
+        a.siswa_id: a for a in AkunPortal.query.filter_by(tipe_akun="siswa").all() if a.siswa_id
+    }
     return render_template(
         "akses.html",
         gtk_list=gtk_list,
         delegasi_map=delegasi_map,
         role_labels=ROLE_LABELS,
         tamu_list=tamu_list,
+        akun_siswa_map=akun_siswa_map,
     )
 
 
@@ -1388,6 +1463,7 @@ def akses_tamu_tambah():
         no_hp=no_hp,
         keperluan=keperluan,
         password_hash=generate_password_hash(password),
+        must_change_password=True,
         berlaku_hingga=berlaku,
         is_active=True,
     )
@@ -1407,6 +1483,57 @@ def akses_tamu_toggle(tamu_id):
     flash(f"Akun tamu '{tamu.nama}' berhasil {status_txt}.", "info")
     return redirect(url_for("akses_list"))
 
+@app.route("/akses/reset-password-gtk/<int:gtk_id>", methods=["POST"])
+@roles_required("admin", "kaprog")
+def reset_password_gtk(gtk_id):
+    gtk = Gtk.query.get_or_404(gtk_id)
+    delegasi = RoleDelegasi.query.filter_by(gtk_id=gtk.id).first()
+    if delegasi and delegasi.role == "admin" and session.get("role") != "admin":
+        flash("Hanya Admin yang berhak mereset password Admin lain.", "danger")
+        return redirect(url_for("akses_list"))
+
+    akun = AkunPortal.query.filter_by(tipe_akun="guru", gtk_id=gtk.id).first()
+    if akun:
+        db.session.delete(akun)
+        db.session.commit()
+    flash(
+        f"Password '{gtk.nama}' direset ke default (NIP/NUPTK/NIK). "
+        "Guru tersebut wajib membuat password baru saat login berikutnya.",
+        "success",
+    )
+    return redirect(url_for("akses_list"))
+
+
+@app.route("/akses/reset-password-siswa/<int:siswa_id>", methods=["POST"])
+@roles_required("admin", "kaprog", "teknisi")
+def reset_password_siswa(siswa_id):
+    siswa = PesertaDidik.query.get_or_404(siswa_id)
+    akun = AkunPortal.query.filter_by(tipe_akun="siswa", siswa_id=siswa.id).first()
+    if akun:
+        db.session.delete(akun)
+        db.session.commit()
+    flash(
+        f"Password siswa '{siswa.nama}' direset ke default (NISN: {siswa.nisn}). "
+        "Siswa wajib mengganti password saat login berikutnya.",
+        "success",
+    )
+    return redirect(url_for("direktori", tab="siswa_aktif"))
+
+
+@app.route("/akses/reset-password-tamu/<int:tamu_id>", methods=["POST"])
+@roles_required("admin", "kaprog", "teknisi")
+def reset_password_tamu(tamu_id):
+    tamu = Tamu.query.get_or_404(tamu_id)
+    pass_baru = request.form.get("password_baru", "").strip()
+    if len(pass_baru) < 4:
+        flash("Password sementara tamu minimal 4 karakter.", "warning")
+        return redirect(url_for("akses_list"))
+
+    tamu.password_hash = generate_password_hash(pass_baru)
+    tamu.must_change_password = True
+    db.session.commit()
+    flash(f"Password tamu '{tamu.nama}' berhasil direset. Tamu wajib menggantinya saat login.", "success")
+    return redirect(url_for("akses_list"))
 
 # ==================== SCAN QR & PORTAL PINJAMAN SAYA ====================
 
@@ -1667,6 +1794,8 @@ def laporan():
 @roles_required("admin", "kaprog", "kepsek", "teknisi")
 def laporan_export_peminjaman():
     semester_kode, start_str, end_str, kategori, start_dt, end_dt = _build_laporan_filters()
+    fmt = request.args.get("fmt", "xlsx").strip().lower()
+
     q = Peminjaman.query.options(
         joinedload(Peminjaman.barang),
         joinedload(Peminjaman.siswa),
@@ -1683,11 +1812,9 @@ def laporan_export_peminjaman():
     if kategori:
         q = q.filter(Barang.kategori == kategori)
 
-    output = io.StringIO()
-    writer = csv.writer(output)
-    writer.writerow(["Semester", "Tanggal Pinjam", "Kode Aset", "Nama Barang", "Kategori", "Tipe", "Peminjam", "Keperluan", "Status", "Tanggal Kembali", "Kondisi Kembali"])
-    for p in q.order_by(Peminjaman.tanggal_pinjam.desc()).all():
-        writer.writerow([
+    headers = ["Semester", "Tanggal Pinjam", "Kode Aset", "Nama Barang", "Kategori", "Tipe", "Peminjam", "Keperluan", "Status", "Tanggal Kembali", "Kondisi Kembali"]
+    rows = [
+        [
             p.semester_label or p.semester_kode or "-",
             p.tanggal_pinjam.strftime("%Y-%m-%d %H:%M"),
             p.barang.kode_aset,
@@ -1699,13 +1826,24 @@ def laporan_export_peminjaman():
             p.status_pinjam,
             p.tanggal_kembali.strftime("%Y-%m-%d %H:%M") if p.tanggal_kembali else "-",
             p.kondisi_kembali or "-",
-        ])
+        ]
+        for p in q.order_by(Peminjaman.tanggal_pinjam.desc()).all()
+    ]
 
-    fname = f"laporan_penggunaan_{semester_kode or 'semua'}.csv"
-    return Response(
-        "\ufeff" + output.getvalue(),
-        mimetype="text/csv; charset=utf-8",
-        headers={"Content-Disposition": f"attachment; filename={fname}"},
+    if fmt == "csv":
+        output = io.StringIO()
+        writer = csv.writer(output)
+        writer.writerow(headers)
+        writer.writerows(rows)
+        return Response(
+            "\ufeff" + output.getvalue(),
+            mimetype="text/csv; charset=utf-8",
+            headers={"Content-Disposition": f"attachment; filename=laporan_penggunaan_{semester_kode or 'semua'}.csv"},
+        )
+
+    return build_xlsx_download(
+        [("Penggunaan Barang", headers, rows)],
+        f"laporan_penggunaan_{semester_kode or 'semua'}.xlsx",
     )
 
 
@@ -1713,6 +1851,8 @@ def laporan_export_peminjaman():
 @roles_required("admin", "kaprog", "kepsek", "teknisi")
 def laporan_export_perbaikan():
     semester_kode, start_str, end_str, kategori, start_dt, end_dt = _build_laporan_filters()
+    fmt = request.args.get("fmt", "xlsx").strip().lower()
+
     q = Perbaikan.query.options(joinedload(Perbaikan.barang)).join(Barang)
 
     if semester_kode and semester_kode != "all":
@@ -1724,11 +1864,9 @@ def laporan_export_perbaikan():
     if kategori:
         q = q.filter(Barang.kategori == kategori)
 
-    output = io.StringIO()
-    writer = csv.writer(output)
-    writer.writerow(["Semester", "Tanggal Lapor", "Kode Aset", "Nama Barang", "Kategori", "Pelapor", "Keluhan", "Teknisi", "Tindakan", "Status", "Tanggal Selesai"])
-    for r in q.order_by(Perbaikan.tanggal_lapor.desc()).all():
-        writer.writerow([
+    headers = ["Semester", "Tanggal Lapor", "Kode Aset", "Nama Barang", "Kategori", "Pelapor", "Keluhan", "Teknisi", "Tindakan", "Status", "Tanggal Selesai"]
+    rows = [
+        [
             r.semester_label or r.semester_kode or "-",
             r.tanggal_lapor.strftime("%Y-%m-%d %H:%M"),
             r.barang.kode_aset,
@@ -1740,15 +1878,25 @@ def laporan_export_perbaikan():
             r.tindakan or "-",
             r.status_perbaikan,
             r.tanggal_selesai.strftime("%Y-%m-%d %H:%M") if r.tanggal_selesai else "-",
-        ])
+        ]
+        for r in q.order_by(Perbaikan.tanggal_lapor.desc()).all()
+    ]
 
-    fname = f"laporan_perbaikan_{semester_kode or 'semua'}.csv"
-    return Response(
-        "\ufeff" + output.getvalue(),
-        mimetype="text/csv; charset=utf-8",
-        headers={"Content-Disposition": f"attachment; filename={fname}"},
+    if fmt == "csv":
+        output = io.StringIO()
+        writer = csv.writer(output)
+        writer.writerow(headers)
+        writer.writerows(rows)
+        return Response(
+            "\ufeff" + output.getvalue(),
+            mimetype="text/csv; charset=utf-8",
+            headers={"Content-Disposition": f"attachment; filename=laporan_perbaikan_{semester_kode or 'semua'}.csv"},
+        )
+
+    return build_xlsx_download(
+        [("Log Perbaikan", headers, rows)],
+        f"laporan_perbaikan_{semester_kode or 'semua'}.xlsx",
     )
-
 
 @app.route("/semester")
 @roles_required("admin", "kaprog")
@@ -2037,20 +2185,27 @@ def stock_opname_simpan():
     sync_master = request.form.get("sync_master") == "1"
     petugas = session.get("nama_lengkap", "Teknisi Lab")[:150]
 
+    # 1. Kumpulkan ID yang dicentang (tanpa query DB)
     barang_ids = request.form.getlist("barang_id")
-    saved_count = 0
-
+    checked_ids = []
     for raw_id in barang_ids:
         try:
             bid = int(raw_id)
+            if request.form.get(f"audit_{bid}") == "1":
+                checked_ids.append(bid)
         except ValueError:
             continue
 
-        cek_audit = request.form.get(f"audit_{bid}")
-        if cek_audit != "1":
-            continue
+    # 2. Ambil seluruh barang tercentang dalam 1 query saja (anti N+1)
+    barang_map = (
+        {b.id: b for b in Barang.query.filter(Barang.id.in_(checked_ids)).all()}
+        if checked_ids
+        else {}
+    )
 
-        barang = Barang.query.get(bid)
+    saved_count = 0
+    for bid in checked_ids:
+        barang = barang_map.get(bid)
         if not barang:
             continue
 
@@ -2074,17 +2229,12 @@ def stock_opname_simpan():
         if sync_master:
             if lokasi_aktual:
                 barang.lokasi_ruang = lokasi_aktual
-            if kondisi_fisik == "Afkir":
+            if kondisi_fisik in ("Afkir", "Hilang"):
                 if barang.status != "Dipinjam":
                     barang.kondisi = "Rusak Berat"
                     barang.status = "Afkir"
-                    barang.alasan_afkir = catatan or f"Diafkirkan saat Stock Opname {sem.label}"
-                    barang.tanggal_afkir = utc_now()
-            elif kondisi_fisik == "Hilang":
-                if barang.status != "Dipinjam":
-                    barang.kondisi = "Rusak Berat"
-                    barang.status = "Afkir"
-                    barang.alasan_afkir = catatan or f"Hilang saat Stock Opname {sem.label}"
+                    prefix = "Hilang" if kondisi_fisik == "Hilang" else "Diafkirkan"
+                    barang.alasan_afkir = catatan or f"{prefix} saat Stock Opname {sem.label}"
                     barang.tanggal_afkir = utc_now()
             else:
                 barang.kondisi = kondisi_fisik
@@ -2094,9 +2244,11 @@ def stock_opname_simpan():
         saved_count += 1
 
     db.session.commit()
-    flash(f"Stock Opname berhasil disimpan untuk {saved_count} aset ({sem.label}).", "success" if saved_count else "warning")
+    flash(
+        f"Stock Opname berhasil disimpan untuk {saved_count} aset ({sem.label}).",
+        "success" if saved_count else "warning",
+    )
     return redirect(url_for("stock_opname_page", semester_kode=sem.kode))
-
 
 @app.route("/stock-opname/export-csv")
 @roles_required("admin", "kaprog", "kepsek", "teknisi")
@@ -2539,6 +2691,159 @@ def update_run():
     except Exception as err:
         flash(f"Update gagal: {err}", "danger")
     return redirect(url_for("update_page"))
+
+@app.route("/laporan/export-excel")
+@roles_required("admin", "kaprog", "kepsek", "teknisi")
+def laporan_export_excel():
+    """Ekspor 1 file Excel (.xlsx) berisi 3 sheet: Ringkasan, Penggunaan, dan Perbaikan."""
+    semester_kode, start_str, end_str, kategori, start_dt, end_dt = _build_laporan_filters()
+
+    q_pinjam = Peminjaman.query.options(
+        joinedload(Peminjaman.barang),
+        joinedload(Peminjaman.siswa),
+        joinedload(Peminjaman.guru),
+        joinedload(Peminjaman.tamu),
+    ).join(Barang)
+    q_perbaikan = Perbaikan.query.options(joinedload(Perbaikan.barang)).join(Barang)
+
+    if semester_kode and semester_kode != "all":
+        q_pinjam = q_pinjam.filter(Peminjaman.semester_kode == semester_kode)
+        q_perbaikan = q_perbaikan.filter(Perbaikan.semester_kode == semester_kode)
+    if start_dt:
+        q_pinjam = q_pinjam.filter(Peminjaman.tanggal_pinjam >= start_dt)
+        q_perbaikan = q_perbaikan.filter(Perbaikan.tanggal_lapor >= start_dt)
+    if end_dt:
+        q_pinjam = q_pinjam.filter(Peminjaman.tanggal_pinjam < end_dt)
+        q_perbaikan = q_perbaikan.filter(Perbaikan.tanggal_lapor < end_dt)
+    if kategori:
+        q_pinjam = q_pinjam.filter(Barang.kategori == kategori)
+        q_perbaikan = q_perbaikan.filter(Barang.kategori == kategori)
+
+    pinjam_rows = q_pinjam.order_by(Peminjaman.tanggal_pinjam.desc()).all()
+    perbaikan_rows = q_perbaikan.order_by(Perbaikan.tanggal_lapor.desc()).all()
+
+    sheet_ringkasan = (
+        "Ringkasan",
+        ["Keterangan", "Nilai"],
+        [
+            ["Semester Kode", semester_kode],
+            ["Filter Kategori", kategori or "Semua Kategori"],
+            ["Total Peminjaman", len(pinjam_rows)],
+            ["Masih Dipinjam", sum(1 for p in pinjam_rows if p.status_pinjam == "Aktif")],
+            ["Total Laporan Kerusakan", len(perbaikan_rows)],
+            ["Perbaikan Selesai", sum(1 for r in perbaikan_rows if r.status_perbaikan == "Selesai")],
+        ],
+    )
+    sheet_pinjam = (
+        "Penggunaan Barang",
+        ["Semester", "Tanggal Pinjam", "Kode Aset", "Nama Barang", "Kategori", "Tipe", "Peminjam", "Keperluan", "Status", "Tanggal Kembali", "Kondisi Kembali"],
+        [
+            [
+                p.semester_label or p.semester_kode or "-",
+                p.tanggal_pinjam.strftime("%Y-%m-%d %H:%M"),
+                p.barang.kode_aset,
+                p.barang.nama_barang,
+                p.barang.kategori,
+                p.peminjam_tipe.upper(),
+                get_nama_peminjam(p),
+                p.keperluan,
+                p.status_pinjam,
+                p.tanggal_kembali.strftime("%Y-%m-%d %H:%M") if p.tanggal_kembali else "-",
+                p.kondisi_kembali or "-",
+            ]
+            for p in pinjam_rows
+        ],
+    )
+    sheet_perbaikan = (
+        "Log Perbaikan",
+        ["Semester", "Tanggal Lapor", "Kode Aset", "Nama Barang", "Kategori", "Pelapor", "Keluhan", "Teknisi", "Tindakan", "Status", "Tanggal Selesai"],
+        [
+            [
+                r.semester_label or r.semester_kode or "-",
+                r.tanggal_lapor.strftime("%Y-%m-%d %H:%M"),
+                r.barang.kode_aset,
+                r.barang.nama_barang,
+                r.barang.kategori,
+                r.pelapor,
+                r.keluhan,
+                r.teknisi or "-",
+                r.tindakan or "-",
+                r.status_perbaikan,
+                r.tanggal_selesai.strftime("%Y-%m-%d %H:%M") if r.tanggal_selesai else "-",
+            ]
+            for r in perbaikan_rows
+        ],
+    )
+
+    return build_xlsx_download(
+        [sheet_ringkasan, sheet_pinjam, sheet_perbaikan],
+        f"laporan_monalisa_{semester_kode or 'semua'}.xlsx",
+    )
+
+
+@app.route("/stock-opname/export-excel")
+@roles_required("admin", "kaprog", "kepsek", "teknisi")
+def stock_opname_export_excel():
+    active_sem = get_active_semester()
+    semester_kode = request.args.get("semester_kode", active_sem.kode).strip()
+    logs = (
+        StockOpname.query.options(joinedload(StockOpname.barang))
+        .filter_by(semester_kode=semester_kode)
+        .order_by(StockOpname.tanggal_opname.desc())
+        .all()
+    )
+    rows = [
+        [
+            l.tanggal_opname.strftime("%Y-%m-%d %H:%M"),
+            l.semester_label or l.semester_kode,
+            l.barang.kode_aset,
+            l.barang.nama_barang,
+            l.barang.kategori,
+            l.status_sistem,
+            l.kondisi_sistem,
+            l.kondisi_fisik,
+            l.lokasi_aktual or "-",
+            l.catatan or "-",
+            l.petugas,
+        ]
+        for l in logs
+    ]
+    return build_xlsx_download(
+        [("Stock Opname", ["Tanggal Opname", "Semester", "Kode Aset", "Nama Barang", "Kategori", "Status Sistem", "Kondisi Sistem", "Kondisi Fisik", "Lokasi Aktual", "Catatan", "Petugas"], rows)],
+        f"stock_opname_{semester_kode}.xlsx",
+    )
+
+
+@app.route("/bahan/export-excel")
+@roles_required("admin", "kaprog", "kepsek", "teknisi")
+def bahan_export_excel():
+    active_sem = get_active_semester()
+    semester_kode = request.args.get("semester_kode", active_sem.kode).strip()
+    q = MutasiBahan.query.options(joinedload(MutasiBahan.bahan))
+    if semester_kode and semester_kode != "all":
+        q = q.filter_by(semester_kode=semester_kode)
+
+    rows = [
+        [
+            m.tanggal.strftime("%Y-%m-%d %H:%M"),
+            m.semester_label or m.semester_kode or "-",
+            m.bahan.kode_bahan,
+            m.bahan.nama_bahan,
+            m.jenis_mutasi,
+            fmt_qty(m.jumlah),
+            m.bahan.satuan,
+            fmt_qty(m.stok_sebelum),
+            fmt_qty(m.stok_sesudah),
+            m.penerima_snapshot or "-",
+            m.keperluan,
+            m.petugas,
+        ]
+        for m in q.order_by(MutasiBahan.tanggal.desc()).all()
+    ]
+    return build_xlsx_download(
+        [("Mutasi Bahan", ["Tanggal", "Semester", "Kode Bahan", "Nama Bahan", "Jenis Mutasi", "Jumlah", "Satuan", "Stok Sebelum", "Stok Sesudah", "Penerima / Perangkat", "Keperluan", "Petugas"], rows)],
+        f"mutasi_bahan_{semester_kode}.xlsx",
+    )
 
 if __name__ == "__main__":
     init_database()

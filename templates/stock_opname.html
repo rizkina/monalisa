@@ -27,6 +27,9 @@
         <a href="{{ url_for('stock_opname_export_csv', semester_kode=semester_kode) }}" class="btn btn-outline-success btn-sm">
             <i class="bi bi-file-earmark-excel me-1"></i>Export CSV
         </a>
+        <a href="{{ url_for('stock_opname_export_excel', semester_kode=semester_kode) }}" class="btn btn-success btn-sm">
+            <i class="bi bi-file-earmark-excel-fill me-1"></i>Export Excel (.xlsx)
+        </a>
         <button type="button" onclick="window.print()" class="btn btn-dark btn-sm">
             <i class="bi bi-printer me-1"></i>Cetak Berita Acara
         </button>

@@ -15,7 +15,11 @@
     "version": "2.1.0",
     "released_at": "2026-12-22",
     "changelog": [
-      "Penambahan fitur update aplikasi"
+      "Penambahan fitur update aplikasi",
+      "Perbaikan wajib mengubah password saat pertama kali login",
+      "Penambahan fitur reset password",
+      "Penambahan fitur export excel",
+      "Perbaikan query dan optimalisasi race condittion saat peminjaman",
     ]
   }
 ]

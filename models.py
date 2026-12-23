@@ -1,9 +1,6 @@
 # models.py
-# Catatan CS50 AI Policy: Desain skema ORM SQLAlchemy ini dirancang bersama AI
+# Desain skema ORM SQLAlchemy 
 # agar kompatibel lintas database (SQLite, MySQL, MariaDB, PostgreSQL) serta dipetakan dari JSON Dapodik.
-# models.py
-# CS50 AI Policy Note: This SQLAlchemy ORM schema was designed in collaboration with AI
-# to ensure cross-database compatibility (SQLite, MySQL, MariaDB, PostgreSQL) and to map to Dapodik JSON.
 
 from datetime import datetime, timezone
 from flask_sqlalchemy import SQLAlchemy
@@ -24,6 +21,7 @@ class User(db.Model):
     password_hash = db.Column(db.String(255), nullable=False)
     nama_lengkap = db.Column(db.String(150), nullable=False)
     role = db.Column(db.String(20), nullable=False, default="guru")  # admin, guru, teknisi
+    must_change_password = db.Column(db.Boolean, nullable=True, default=True)
     created_at = db.Column(db.DateTime, default=utc_now)
 
 
@@ -208,6 +206,7 @@ class Tamu(db.Model):
     password_hash = db.Column(db.String(255), nullable=False)
     is_active = db.Column(db.Boolean, nullable=False, default=True)
     berlaku_hingga = db.Column(db.Date, nullable=True)
+    must_change_password = db.Column(db.Boolean, nullable=True, default=True)
     created_at = db.Column(db.DateTime, default=utc_now)
 
 
@@ -233,6 +232,7 @@ class AkunPortal(db.Model):
     siswa_id = db.Column(db.Integer, db.ForeignKey("peserta_didik.id"), unique=True, nullable=True)
     gtk_id = db.Column(db.Integer, db.ForeignKey("gtk.id"), unique=True, nullable=True)
     password_hash = db.Column(db.String(255), nullable=False)
+    must_change_password = db.Column(db.Boolean, nullable=True, default=True)
     last_login = db.Column(db.DateTime, nullable=True)
     created_at = db.Column(db.DateTime, default=utc_now)
 

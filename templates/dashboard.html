@@ -1,9 +1,10 @@
 {% extends "base.html" %}
-{% block title %}Dashboard - NetLab TKJ{% endblock %}
+{% block title %}Dashboard - Monalisa{% endblock %}
 {% block content %}
 <div class="d-flex justify-content-between align-items-center mb-4">
     <div>
-        <h3 class="fw-bold mb-0">Dashboard Lab TKJ</h3>
+        <h3 class="fw-bold mb-0">Dashboard</h3>
+        <h3 class="fw-bold mb-0">Monalisa - Monitoring Alat & Bahan Laboratorium Siswa</h3>
         <small class="text-muted">
             {% if sekolah %}
                 {{ sekolah.nama }} (NPSN: {{ sekolah.npsn }}) — {{ sekolah.kabupaten_kota }}
@@ -12,9 +13,9 @@
             {% endif %}
         </small>
     </div>
-    <a href="{{ url_for('dapodik_settings') }}" class="btn btn-primary btn-sm">
+    <!-- <a href="{{ url_for('dapodik_settings') }}" class="btn btn-primary btn-sm">
         <i class="bi bi-gear me-1"></i>Atur Server Dapodik
-    </a>
+    </a> -->
 </div>
 
 <div class="row g-3 mb-4">

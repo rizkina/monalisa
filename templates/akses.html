@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}Hak Akses & Tamu - NetLab TKJ{% endblock %}
+{% block title %}Hak Akses & Tamu - MONALISA{% endblock %}
 {% block content %}
 <h3 class="fw-bold mb-3"><i class="bi bi-shield-lock me-2 text-primary"></i>Delegasi Role & Akun Tamu Luar</h3>
 
@@ -41,11 +41,13 @@
                                     <th>Nama GTK & Jabatan</th>
                                     <th>NIP / NUPTK</th>
                                     <th>Role Saat Ini</th>
+                                    <th>Akun</th>
                                 </tr>
                             </thead>
                             <tbody>
                                 {% for g in gtk_list %}
                                 {% set current_role = delegasi_map.get(g.id) %}
+                                {% set akun_g = akun_gtk_map.get(g.id) %}
                                 <tr class="gtk-row" data-search="{{ (g.nama ~ ' ' ~ (g.jabatan or '') ~ ' ' ~ (g.jenis_ptk or '') ~ ' ' ~ (g.nip or '') ~ ' ' ~ (g.nuptk or '') ~ ' ' ~ (current_role or 'guru default'))|lower }}">
                                     <td>
                                         <input class="form-check-input gtk-check" type="checkbox" name="gtk_ids" value="{{ g.id }}">
@@ -64,14 +66,33 @@
                                             <span class="badge bg-light text-secondary border">Guru (Default)</span>
                                         {% endif %}
                                     </td>
+                                    <td class="text-nowrap">
+                                        {% if akun_g and not akun_g.must_change_password %}
+                                            <button type="submit" form="resetGtk{{ g.id }}" class="btn btn-outline-warning btn-sm py-0 px-2"
+                                                    onclick="return confirm('Reset password {{ g.nama }} kembali ke NIP/NUPTK/NIK?');"
+                                                    title="Reset Password GTK">
+                                                <i class="bi bi-key"></i> Reset
+                                            </button>
+                                        {% else %}
+                                            <span class="badge bg-light text-secondary border">Default</span>
+                                        {% endif %}
+                                    </td>
                                 </tr>
                                 {% else %}
-                                <tr><td colspan="4" class="text-center text-muted py-3">Belum ada data GTK.</td></tr>
+                                <tr><td colspan="5" class="text-center text-muted py-3">Belum ada data GTK.</td></tr>
                                 {% endfor %}
                             </tbody>
                         </table>
                     </div>
                 </form>
+
+                <!-- Form terpisah di luar #formBulkRole untuk tombol Reset Password GTK -->
+                {% for g in gtk_list %}
+                    {% set akun_g = akun_gtk_map.get(g.id) %}
+                    {% if akun_g and not akun_g.must_change_password %}
+                    <form id="resetGtk{{ g.id }}" method="POST" action="{{ url_for('reset_password_gtk', gtk_id=g.id) }}"></form>
+                    {% endif %}
+                {% endfor %}
             </div>
         </div>
     </div>
@@ -125,9 +146,9 @@
 
         <div class="card border-0 shadow-sm">
             <div class="table-responsive">
-                <table class="table table-sm table-hover mb-0 small">
+                <table class="table table-sm table-hover align-middle mb-0 small">
                     <thead class="table-light">
-                        <tr><th>Kode & Nama</th><th>Instansi</th><th>Status</th><th class="text-end">Aksi</th></tr>
+                        <tr><th>Kode &amp; Nama</th><th>Instansi</th><th>Status</th><th class="text-end">Aksi</th></tr>
                     </thead>
                     <tbody>
                         {% for t in tamu_list %}
@@ -135,8 +156,14 @@
                             <td><code>{{ t.kode_tamu }}</code><div class="fw-semibold">{{ t.nama }}</div></td>
                             <td>{{ t.instansi }}<div class="text-muted">{{ t.berlaku_hingga.strftime('%d/%m/%Y') if t.berlaku_hingga else 'Tanpa batas' }}</div></td>
                             <td><span class="badge {% if t.is_active %}bg-success{% else %}bg-secondary{% endif %}">{{ 'Aktif' if t.is_active else 'Nonaktif' }}</span></td>
-                            <td class="text-end">
-                                <form method="POST" action="{{ url_for('akses_tamu_toggle', tamu_id=t.id) }}">
+                            <td class="text-end text-nowrap">
+                                <button type="button" class="btn btn-outline-warning btn-sm btn-reset-tamu"
+                                        data-action="{{ url_for('reset_password_tamu', tamu_id=t.id) }}"
+                                        data-nama="{{ t.nama }}"
+                                        data-bs-toggle="modal" data-bs-target="#modalResetTamu" title="Reset Password Tamu">
+                                    <i class="bi bi-key"></i>
+                                </button>
+                                <form method="POST" action="{{ url_for('akses_tamu_toggle', tamu_id=t.id) }}" class="d-inline">
                                     <button type="submit" class="btn btn-outline-secondary btn-sm">{{ 'Nonaktifkan' if t.is_active else 'Aktifkan' }}</button>
                                 </form>
                             </td>
@@ -148,6 +175,27 @@
                 </table>
             </div>
         </div>
+    </div>
+</div>
+
+<!-- Modal Reset Password Tamu (Di luar tabel!) -->
+<div class="modal fade" id="modalResetTamu" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-sm">
+        <form method="POST" action="" id="formResetTamu" class="modal-content bg-white">
+            <div class="modal-header">
+                <h6 class="modal-title fw-bold">Reset Password Tamu</h6>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body small">
+                <div class="mb-2">Tamu: <strong id="resetTamuNama"></strong></div>
+                <label class="form-label">Password Sementara Baru *</label>
+                <input type="text" name="password_baru" class="form-control form-control-sm" minlength="4" required>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-light btn-sm" data-bs-dismiss="modal">Batal</button>
+                <button type="submit" class="btn btn-warning btn-sm">Simpan &amp; Reset</button>
+            </div>
+        </form>
     </div>
 </div>
 {% endblock %}
@@ -164,7 +212,6 @@
         selectedCountEl.textContent = count;
     }
 
-    // Filter baris tabel berdasarkan nama/jabatan/NIP
     filterInput.addEventListener("input", () => {
         const kw = filterInput.value.trim().toLowerCase();
         rows.forEach((row) => {
@@ -174,7 +221,6 @@
         checkAllVisible.checked = false;
     });
 
-    // Centang hanya baris yang sedang tampil (agar filter lalu "Pilih Semua" aman!)
     checkAllVisible.addEventListener("change", () => {
         const checked = checkAllVisible.checked;
         rows.forEach((row) => {
@@ -187,6 +233,13 @@
 
     document.querySelectorAll(".gtk-check").forEach((chk) => {
         chk.addEventListener("change", updateSelectedCount);
+    });
+
+    document.querySelectorAll(".btn-reset-tamu").forEach((btn) => {
+        btn.addEventListener("click", () => {
+            document.getElementById("formResetTamu").action = btn.dataset.action;
+            document.getElementById("resetTamuNama").textContent = btn.dataset.nama;
+        });
     });
 </script>
 {% endblock %}
