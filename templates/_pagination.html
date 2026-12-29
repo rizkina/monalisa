@@ -1,0 +1,31 @@
+{% macro render_pagination(pagination, endpoint) %}
+{% if pagination and pagination.pages > 1 %}
+<div class="d-flex flex-wrap justify-content-between align-items-center px-3 py-2 border-top bg-white small no-print gap-2">
+    <div class="text-muted">
+        Halaman <strong>{{ pagination.page }}</strong> dari <strong>{{ pagination.pages }}</strong>
+        &bull; Total: <strong>{{ pagination.total }}</strong> data
+    </div>
+    <nav aria-label="Navigasi Halaman">
+        <ul class="pagination pagination-sm mb-0">
+            <li class="page-item {% if not pagination.has_prev %}disabled{% endif %}">
+                <a class="page-link" href="{{ page_url(endpoint, pagination.prev_num) if pagination.has_prev else '#' }}">&laquo;</a>
+            </li>
+
+            {% for p in pagination.iter_pages(left_edge=1, left_current=1, right_current=2, right_edge=1) %}
+                {% if p %}
+                    <li class="page-item {% if p == pagination.page %}active{% endif %}">
+                        <a class="page-link" href="{{ page_url(endpoint, p) }}">{{ p }}</a>
+                    </li>
+                {% else %}
+                    <li class="page-item disabled"><span class="page-link">&hellip;</span></li>
+                {% endif %}
+            {% endfor %}
+
+            <li class="page-item {% if not pagination.has_next %}disabled{% endif %}">
+                <a class="page-link" href="{{ page_url(endpoint, pagination.next_num) if pagination.has_next else '#' }}">&raquo;</a>
+            </li>
+        </ul>
+    </nav>
+</div>
+{% endif %}
+{% endmacro %}

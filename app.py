@@ -231,6 +231,12 @@ def get_nama_peminjam(p):
         return f"{p.tamu.nama} ({info})"
     return "Administrator Lab"
 
+def page_url(endpoint, page_num):
+    """Membangun URL paginasi sambil mempertahankan seluruh filter query string yang aktif."""
+    args = request.args.to_dict(flat=True)
+    args["page"] = page_num
+    return url_for(endpoint, **args)
+
 def fmt_qty(val):
     if val is None:
         return "0"
@@ -243,6 +249,7 @@ def inject_helpers():
         "get_nama_peminjam": get_nama_peminjam,
         "active_semester": get_active_semester(),
         "fmt_qty": fmt_qty,
+        "page_url": page_url,
         "app_version": app.config.get("APP_VERSION", "2.0.0"),
         "app_copyright": app.config.get("APP_COPYRIGHT", " by LikeJoe"),
         "current_year": datetime.now().year,
@@ -464,6 +471,7 @@ def dashboard():
 def direktori():
     tab = request.args.get("tab", "siswa_aktif")
     q = request.args.get("q", "").strip()
+    page = request.args.get("page", 1, type=int)
 
     counts = {
         "siswa_aktif": PesertaDidik.query.filter_by(is_active=True).count(),
@@ -472,7 +480,7 @@ def direktori():
         "rombel": Rombel.query.filter_by(is_active=True, jenis_rombel="1").count(),
     }
 
-    rows = []
+    pagination = None
     if tab == "siswa_aktif":
         query = PesertaDidik.query.filter_by(is_active=True)
         if q:
@@ -480,7 +488,7 @@ def direktori():
             query = query.filter(
                 db.or_(PesertaDidik.nama.ilike(like), PesertaDidik.nipd.ilike(like), PesertaDidik.nama_rombel.ilike(like))
             )
-        rows = query.order_by(PesertaDidik.nama_rombel, PesertaDidik.nama).limit(200).all()
+        pagination = query.order_by(PesertaDidik.nama_rombel, PesertaDidik.nama).paginate(page=page, per_page=25, error_out=False)
     elif tab == "siswa_keluar":
         query = PesertaDidik.query.filter_by(is_active=False)
         if q:
@@ -488,25 +496,33 @@ def direktori():
             query = query.filter(
                 db.or_(PesertaDidik.nama.ilike(like), PesertaDidik.nipd.ilike(like), PesertaDidik.nama_rombel.ilike(like))
             )
-        rows = query.order_by(PesertaDidik.deleted_at.desc()).limit(200).all()
+        pagination = query.order_by(PesertaDidik.deleted_at.desc()).paginate(page=page, per_page=25, error_out=False)
     elif tab == "gtk":
         query = Gtk.query.filter_by(is_active=True)
         if q:
             like = f"%{q}%"
             query = query.filter(db.or_(Gtk.nama.ilike(like), Gtk.jabatan.ilike(like)))
-        rows = query.order_by(Gtk.nama).limit(200).all()
+        pagination = query.order_by(Gtk.nama).paginate(page=page, per_page=25, error_out=False)
     elif tab == "rombel":
         query = Rombel.query.filter_by(is_active=True, jenis_rombel="1")
         if q:
             like = f"%{q}%"
             query = query.filter(db.or_(Rombel.nama.ilike(like), Rombel.jurusan.ilike(like)))
-        rows = query.order_by(Rombel.nama).limit(200).all()
+        pagination = query.order_by(Rombel.nama).paginate(page=page, per_page=25, error_out=False)
 
+    rows = pagination.items if pagination else []
     akun_siswa_map = {
         a.siswa_id: a for a in AkunPortal.query.filter_by(tipe_akun="siswa").all() if a.siswa_id
     }
-
-    return render_template("direktori.html", tab=tab, q=q, counts=counts, rows=rows, akun_siswa_map=akun_siswa_map)
+    return render_template(
+        "direktori.html",
+        tab=tab,
+        q=q,
+        counts=counts,
+        rows=rows,
+        pagination=pagination,
+        akun_siswa_map=akun_siswa_map,
+    )
 
 
 # ==================== SERVER DAPODIK ====================
@@ -609,6 +625,7 @@ def dapodik_reset():
 @roles_required("admin", "kaprog", "kepsek", "teknisi")
 def barang_list():
     q = request.args.get("q", "").strip()
+    page = request.args.get("page", 1, type=int)
     kategori = request.args.get("kategori", "").strip()
     status = request.args.get("status", "").strip()
 
@@ -630,7 +647,9 @@ def barang_list():
     else:
         query = query.filter(Barang.status != "Afkir")
 
-    items = query.order_by(Barang.kode_aset.asc()).all()
+    # items = query.order_by(Barang.kode_aset.asc()).all()
+    pagination = query.order_by(Barang.kode_aset.asc()).paginate(page=page, per_page=25, error_out=False)
+    items = pagination.items
     kategori_list = [k.nama for k in KategoriBarang.query.order_by(KategoriBarang.nama.asc()).all()]
     return render_template(
         "barang.html",
@@ -1019,18 +1038,10 @@ def peminjaman_list():
     )
 
     if tab == "riwayat":
-        transaksi = (
-            base_query.filter_by(status_pinjam="Dikembalikan")
-            .order_by(Peminjaman.tanggal_kembali.desc())
-            .limit(100)
-            .all()
-        )
+        pagination = base_query.filter_by(status_pinjam="Dikembalikan").order_by(Peminjaman.tanggal_kembali.desc()).paginate(page=page, per_page=25, error_out=False)
     else:
-        transaksi = (
-            base_query.filter_by(status_pinjam="Aktif")
-            .order_by(Peminjaman.tanggal_pinjam.desc())
-            .all()
-        )
+        pagination = base_query.filter_by(status_pinjam="Aktif").order_by(Peminjaman.tanggal_pinjam.desc()).paginate(page=page, per_page=25, error_out=False)
+    transaksi = pagination.items
 
     aktif_count = Peminjaman.query.filter_by(status_pinjam="Aktif").count()
     riwayat_count = Peminjaman.query.filter_by(status_pinjam="Dikembalikan").count()
@@ -1042,6 +1053,7 @@ def peminjaman_list():
         transaksi=transaksi,
         aktif_count=aktif_count,
         riwayat_count=riwayat_count,
+        pagination=pagination,
     )
 
 
@@ -1170,23 +1182,16 @@ def peminjaman_kembali(pinjam_id):
 @roles_required("admin", "kaprog", "kepsek", "teknisi")
 def perbaikan_list():
     tab = request.args.get("tab", "aktif")
+    page = request.args.get("page", 1, type=int)
     barang_dilaporkan = Barang.query.filter(Barang.status == "Tersedia").order_by(Barang.kode_aset.asc()).all()
     bahan_tersedia = Bahan.query.filter(Bahan.stok_tersedia > 0).order_by(Bahan.nama_bahan.asc()).all()
 
     base_query = Perbaikan.query.options(joinedload(Perbaikan.barang))
     if tab == "selesai":
-        logs = (
-            base_query.filter_by(status_perbaikan="Selesai")
-            .order_by(Perbaikan.tanggal_selesai.desc())
-            .limit(100)
-            .all()
-        )
+        pagination = base_query.filter_by(status_perbaikan="Selesai").order_by(Perbaikan.tanggal_selesai.desc()).paginate(page=page, per_page=25, error_out=False)
     else:
-        logs = (
-            base_query.filter(Perbaikan.status_perbaikan != "Selesai")
-            .order_by(Perbaikan.tanggal_lapor.desc())
-            .all()
-        )
+        pagination = base_query.filter(Perbaikan.status_perbaikan != "Selesai").order_by(Perbaikan.tanggal_lapor.desc()).paginate(page=page, per_page=25, error_out=False)
+    logs = pagination.items
 
     aktif_count = Perbaikan.query.filter(Perbaikan.status_perbaikan != "Selesai").count()
     selesai_count = Perbaikan.query.filter_by(status_perbaikan="Selesai").count()
@@ -1199,6 +1204,7 @@ def perbaikan_list():
         aktif_count=aktif_count,
         selesai_count=selesai_count,
         bahan_tersedia=bahan_tersedia,
+        pagination=pagination,
     )
 
 
@@ -2512,6 +2518,7 @@ KATEGORI_BAHAN = [
 def bahan_list():
     tab = request.args.get("tab", "daftar")
     q = request.args.get("q", "").strip()
+    page = request.args.get("page", 1, type=int)
     kategori = request.args.get("kategori", "").strip()
     filter_menipis = request.args.get("menipis", "") == "1"
 
@@ -2530,7 +2537,6 @@ def bahan_list():
     if filter_menipis:
         query = query.filter(Bahan.stok_tersedia <= Bahan.stok_minimum)
 
-    bahan_items = query.order_by(Bahan.kode_bahan.asc()).all()
     menipis_count = Bahan.query.filter(Bahan.stok_tersedia <= Bahan.stok_minimum).count()
 
     active_sem = get_active_semester()
@@ -2542,7 +2548,7 @@ def bahan_list():
         joinedload(MutasiBahan.barang),
     )
     if semester_kode and semester_kode != "all":
-        mutasi_query = mutasi_query.filter_by(semester_kode=semester_kode)
+        mutasi_query = mutasi_query.filter(MutasiBahan.semester_kode == semester_kode)
     if q and tab == "riwayat":
         like = f"%{q}%"
         mutasi_query = mutasi_query.join(Bahan).filter(
@@ -2552,9 +2558,25 @@ def bahan_list():
                 MutasiBahan.keperluan.ilike(like),
             )
         )
-    mutasi_logs = mutasi_query.order_by(MutasiBahan.tanggal.desc()).limit(200).all()
 
-    barang_aktif = Barang.query.filter(Barang.status != "Afkir").order_by(Barang.kode_aset.asc()).all()
+    if tab == "riwayat":
+        pagination = mutasi_query.order_by(MutasiBahan.tanggal.desc()).paginate(
+            page=page, per_page=25, error_out=False
+        )
+        mutasi_logs = pagination.items
+        bahan_items = []
+        total_bahan_count = query.count()
+        total_mutasi_count = pagination.total
+        barang_aktif = []
+    else:
+        pagination = query.order_by(Bahan.kode_bahan.asc()).paginate(
+            page=page, per_page=25, error_out=False
+        )
+        bahan_items = pagination.items
+        mutasi_logs = []
+        total_bahan_count = pagination.total
+        total_mutasi_count = mutasi_query.count()
+        barang_aktif = Barang.query.filter(Barang.status != "Afkir").order_by(Barang.kode_aset.asc()).all()
 
     return render_template(
         "bahan.html",
@@ -2569,8 +2591,10 @@ def bahan_list():
         semesters=semesters,
         semester_kode=semester_kode,
         barang_aktif=barang_aktif,
+        pagination=pagination,
+        total_bahan_count=total_bahan_count,
+        total_mutasi_count=total_mutasi_count,
     )
-
 
 @app.route("/bahan/tambah", methods=["POST"])
 @roles_required("admin", "kaprog", "teknisi")
