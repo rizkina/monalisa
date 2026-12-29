@@ -10,3 +10,5 @@ instance/.secret_key
 deploy/certs/*.key
 deploy/certs/*.crt
 instance/backups/
+*real*.json
+*.docx

@@ -446,7 +446,7 @@ def dashboard():
     sekolah = Sekolah.query.first()
     dapodik_cfg = DapodikConfig.query.first()
     summary = {
-        "total_rombel": Rombel.query.filter_by(is_active=True).count(),
+        "total_rombel": Rombel.query.filter_by(is_active=True, jenis_rombel="1").count(),
         "total_gtk": Gtk.query.filter_by(is_active=True).count(),
         "total_siswa": PesertaDidik.query.filter_by(is_active=True).count(),
         "total_siswa_keluar": PesertaDidik.query.filter_by(is_active=False).count(),
@@ -469,7 +469,7 @@ def direktori():
         "siswa_aktif": PesertaDidik.query.filter_by(is_active=True).count(),
         "siswa_keluar": PesertaDidik.query.filter_by(is_active=False).count(),
         "gtk": Gtk.query.filter_by(is_active=True).count(),
-        "rombel": Rombel.query.filter_by(is_active=True).count(),
+        "rombel": Rombel.query.filter_by(is_active=True, jenis_rombel="1").count(),
     }
 
     rows = []
@@ -496,7 +496,7 @@ def direktori():
             query = query.filter(db.or_(Gtk.nama.ilike(like), Gtk.jabatan.ilike(like)))
         rows = query.order_by(Gtk.nama).limit(200).all()
     elif tab == "rombel":
-        query = Rombel.query.filter_by(is_active=True)
+        query = Rombel.query.filter_by(is_active=True, jenis_rombel="1")
         if q:
             like = f"%{q}%"
             query = query.filter(db.or_(Rombel.nama.ilike(like), Rombel.jurusan.ilike(like)))
@@ -1712,21 +1712,91 @@ def _build_laporan_filters():
 @app.route("/laporan")
 @roles_required("admin", "kaprog", "kepsek", "teknisi")
 def laporan():
+    tab = request.args.get("tab", "aset").strip()
     semester_kode, start_str, end_str, kategori, start_dt, end_dt = _build_laporan_filters()
 
+    semesters = Semester.query.order_by(Semester.kode.desc()).all()
+    selected_semester = Semester.query.filter_by(kode=semester_kode).first() if semester_kode != "all" else None
+    sekolah = Sekolah.query.first()
+
+    # === TAB 2: LAPORAN BAHAN HABIS PAKAI & SPAREPART ===
+    if tab == "bahan":
+        q_mutasi = MutasiBahan.query.options(joinedload(MutasiBahan.bahan)).join(Bahan)
+        q_agg = db.session.query(
+            MutasiBahan.bahan_id,
+            MutasiBahan.jenis_mutasi,
+            db.func.sum(MutasiBahan.jumlah),
+        ).join(Bahan)
+
+        if semester_kode and semester_kode != "all":
+            q_mutasi = q_mutasi.filter(MutasiBahan.semester_kode == semester_kode)
+            q_agg = q_agg.filter(MutasiBahan.semester_kode == semester_kode)
+        if start_dt:
+            q_mutasi = q_mutasi.filter(MutasiBahan.tanggal >= start_dt)
+            q_agg = q_agg.filter(MutasiBahan.tanggal >= start_dt)
+        if end_dt:
+            q_mutasi = q_mutasi.filter(MutasiBahan.tanggal < end_dt)
+            q_agg = q_agg.filter(MutasiBahan.tanggal < end_dt)
+        if kategori:
+            q_mutasi = q_mutasi.filter(Bahan.kategori == kategori)
+            q_agg = q_agg.filter(Bahan.kategori == kategori)
+
+        mutasi_rows = q_mutasi.order_by(MutasiBahan.tanggal.desc()).all()
+        agg_rows = q_agg.group_by(MutasiBahan.bahan_id, MutasiBahan.jenis_mutasi).all()
+        agg_map = {(bid, jns): float(tot or 0.0) for bid, jns, tot in agg_rows}
+
+        q_bahan = Bahan.query
+        if kategori:
+            q_bahan = q_bahan.filter_by(kategori=kategori)
+        all_bahan = q_bahan.order_by(Bahan.kode_bahan.asc()).all()
+
+        rekap_bahan = []
+        for bh in all_bahan:
+            masuk = agg_map.get((bh.id, "MASUK"), 0.0)
+            praktik = agg_map.get((bh.id, "KELUAR_PRAKTIK"), 0.0)
+            perbaikan = agg_map.get((bh.id, "KELUAR_PERBAIKAN"), 0.0)
+            rekap_bahan.append({
+                "bahan": bh,
+                "masuk": masuk,
+                "praktik": praktik,
+                "perbaikan": perbaikan,
+                "total_keluar": praktik + perbaikan,
+            })
+
+        ringkasan_bahan = {
+            "total_jenis": len(all_bahan),
+            "stok_menipis": sum(1 for bh in all_bahan if bh.stok_tersedia <= bh.stok_minimum),
+            "total_transaksi": len(mutasi_rows),
+            "transaksi_perbaikan": sum(1 for m in mutasi_rows if m.jenis_mutasi == "KELUAR_PERBAIKAN"),
+        }
+
+        return render_template(
+            "laporan.html",
+            tab="bahan",
+            semester_kode=semester_kode,
+            semesters=semesters,
+            selected_semester=selected_semester,
+            start_date=start_str,
+            end_date=end_str,
+            kategori_filter=kategori,
+            kategori_list=KATEGORI_BAHAN,
+            sekolah=sekolah,
+            rekap_bahan=rekap_bahan,
+            mutasi_rows=mutasi_rows,
+            ringkasan_bahan=ringkasan_bahan,
+        )
+
+    # === TAB 1: LAPORAN ASET TETAP (PEMINJAMAN & PERBAIKAN) ===
     q_pinjam = Peminjaman.query.options(
         joinedload(Peminjaman.barang),
         joinedload(Peminjaman.siswa),
         joinedload(Peminjaman.guru),
         joinedload(Peminjaman.tamu),
     ).join(Barang)
-
     q_perbaikan = Perbaikan.query.options(joinedload(Perbaikan.barang)).join(Barang)
-
     top_pinjam_q = db.session.query(
         Barang.kode_aset, Barang.nama_barang, db.func.count(Peminjaman.id).label("total")
     ).join(Peminjaman)
-
     top_rusak_q = db.session.query(
         Barang.kode_aset, Barang.nama_barang, db.func.count(Perbaikan.id).label("total")
     ).join(Perbaikan)
@@ -1736,19 +1806,16 @@ def laporan():
         q_perbaikan = q_perbaikan.filter(Perbaikan.semester_kode == semester_kode)
         top_pinjam_q = top_pinjam_q.filter(Peminjaman.semester_kode == semester_kode)
         top_rusak_q = top_rusak_q.filter(Perbaikan.semester_kode == semester_kode)
-
     if start_dt:
         q_pinjam = q_pinjam.filter(Peminjaman.tanggal_pinjam >= start_dt)
         q_perbaikan = q_perbaikan.filter(Perbaikan.tanggal_lapor >= start_dt)
         top_pinjam_q = top_pinjam_q.filter(Peminjaman.tanggal_pinjam >= start_dt)
         top_rusak_q = top_rusak_q.filter(Perbaikan.tanggal_lapor >= start_dt)
-
     if end_dt:
         q_pinjam = q_pinjam.filter(Peminjaman.tanggal_pinjam < end_dt)
         q_perbaikan = q_perbaikan.filter(Perbaikan.tanggal_lapor < end_dt)
         top_pinjam_q = top_pinjam_q.filter(Peminjaman.tanggal_pinjam < end_dt)
         top_rusak_q = top_rusak_q.filter(Perbaikan.tanggal_lapor < end_dt)
-
     if kategori:
         q_pinjam = q_pinjam.filter(Barang.kategori == kategori)
         q_perbaikan = q_perbaikan.filter(Barang.kategori == kategori)
@@ -1757,14 +1824,9 @@ def laporan():
 
     pinjam_rows = q_pinjam.order_by(Peminjaman.tanggal_pinjam.desc()).all()
     perbaikan_rows = q_perbaikan.order_by(Perbaikan.tanggal_lapor.desc()).all()
-
     top_pinjam = top_pinjam_q.group_by(Barang.id, Barang.kode_aset, Barang.nama_barang).order_by(db.desc("total")).limit(5).all()
     top_rusak = top_rusak_q.group_by(Barang.id, Barang.kode_aset, Barang.nama_barang).order_by(db.desc("total")).limit(5).all()
-
     kategori_list = [k.nama for k in KategoriBarang.query.order_by(KategoriBarang.nama.asc()).all()]
-    semesters = Semester.query.order_by(Semester.kode.desc()).all()
-    selected_semester = Semester.query.filter_by(kode=semester_kode).first() if semester_kode != "all" else None
-    sekolah = Sekolah.query.first()
 
     ringkasan = {
         "total_pinjam": len(pinjam_rows),
@@ -1775,6 +1837,7 @@ def laporan():
 
     return render_template(
         "laporan.html",
+        tab="aset",
         semester_kode=semester_kode,
         semesters=semesters,
         selected_semester=selected_semester,
@@ -1789,7 +1852,6 @@ def laporan():
         top_pinjam=top_pinjam,
         top_rusak=top_rusak,
     )
-
 
 @app.route("/laporan/export-peminjaman")
 @roles_required("admin", "kaprog", "kepsek", "teknisi")
@@ -1897,6 +1959,85 @@ def laporan_export_perbaikan():
     return build_xlsx_download(
         [("Log Perbaikan", headers, rows)],
         f"laporan_perbaikan_{semester_kode or 'semua'}.xlsx",
+    )
+
+@app.route("/laporan/export-bahan-excel")
+@roles_required("admin", "kaprog", "kepsek", "teknisi")
+def laporan_export_bahan_excel():
+    semester_kode, start_str, end_str, kategori, start_dt, end_dt = _build_laporan_filters()
+
+    q_mutasi = MutasiBahan.query.options(joinedload(MutasiBahan.bahan)).join(Bahan)
+    q_agg = db.session.query(
+        MutasiBahan.bahan_id,
+        MutasiBahan.jenis_mutasi,
+        db.func.sum(MutasiBahan.jumlah),
+    ).join(Bahan)
+
+    if semester_kode and semester_kode != "all":
+        q_mutasi = q_mutasi.filter(MutasiBahan.semester_kode == semester_kode)
+        q_agg = q_agg.filter(MutasiBahan.semester_kode == semester_kode)
+    if start_dt:
+        q_mutasi = q_mutasi.filter(MutasiBahan.tanggal >= start_dt)
+        q_agg = q_agg.filter(MutasiBahan.tanggal >= start_dt)
+    if end_dt:
+        q_mutasi = q_mutasi.filter(MutasiBahan.tanggal < end_dt)
+        q_agg = q_agg.filter(MutasiBahan.tanggal < end_dt)
+    if kategori:
+        q_mutasi = q_mutasi.filter(Bahan.kategori == kategori)
+        q_agg = q_agg.filter(Bahan.kategori == kategori)
+
+    mutasi_rows = q_mutasi.order_by(MutasiBahan.tanggal.desc()).all()
+    agg_map = {(bid, jns): float(tot or 0.0) for bid, jns, tot in q_agg.group_by(MutasiBahan.bahan_id, MutasiBahan.jenis_mutasi).all()}
+
+    q_bahan = Bahan.query
+    if kategori:
+        q_bahan = q_bahan.filter_by(kategori=kategori)
+    all_bahan = q_bahan.order_by(Bahan.kode_bahan.asc()).all()
+
+    sheet_rekap = (
+        "Rekap Persediaan Bahan",
+        ["Kode Bahan", "Nama Bahan", "Kategori", "Satuan", "Masuk (Periode)", "Pakai Praktik", "Pakai Perbaikan", "Stok Saat Ini", "Batas Min", "Status Stok"],
+        [
+            [
+                bh.kode_bahan,
+                bh.nama_bahan,
+                bh.kategori,
+                bh.satuan,
+                fmt_qty(agg_map.get((bh.id, "MASUK"), 0.0)),
+                fmt_qty(agg_map.get((bh.id, "KELUAR_PRAKTIK"), 0.0)),
+                fmt_qty(agg_map.get((bh.id, "KELUAR_PERBAIKAN"), 0.0)),
+                fmt_qty(bh.stok_tersedia),
+                fmt_qty(bh.stok_minimum),
+                "MENIPIS" if bh.stok_tersedia <= bh.stok_minimum else "AMAN",
+            ]
+            for bh in all_bahan
+        ],
+    )
+    sheet_mutasi = (
+        "Rincian Mutasi Bahan",
+        ["Tanggal", "Semester", "Kode Bahan", "Nama Bahan", "Jenis Mutasi", "Jumlah", "Satuan", "Stok Sebelum", "Stok Sesudah", "Penerima / Perangkat", "Keperluan", "Petugas"],
+        [
+            [
+                m.tanggal.strftime("%Y-%m-%d %H:%M"),
+                m.semester_label or m.semester_kode or "-",
+                m.bahan.kode_bahan,
+                m.bahan.nama_bahan,
+                m.jenis_mutasi,
+                fmt_qty(m.jumlah),
+                m.bahan.satuan,
+                fmt_qty(m.stok_sebelum),
+                fmt_qty(m.stok_sesudah),
+                m.penerima_snapshot or "-",
+                m.keperluan,
+                m.petugas,
+            ]
+            for m in mutasi_rows
+        ],
+    )
+
+    return build_xlsx_download(
+        [sheet_rekap, sheet_mutasi],
+        f"laporan_bahan_monalisa_{semester_kode or 'semua'}.xlsx",
     )
 
 @app.route("/semester")
@@ -2160,6 +2301,18 @@ def stock_opname_page():
         "hilang_afkir": sum(1 for l in latest_opname_map.values() if l.kondisi_fisik in ("Hilang", "Afkir")),
     }
 
+    bahan_list_all = Bahan.query.order_by(Bahan.kode_bahan.asc()).all()
+    opname_bahan_logs = (
+        MutasiBahan.query.options(joinedload(MutasiBahan.bahan))
+        .filter_by(semester_kode=semester_kode, jenis_mutasi="OPNAME")
+        .order_by(MutasiBahan.tanggal.desc())
+        .all()
+    )
+    latest_opname_bahan_map = {}
+    for ml in opname_bahan_logs:
+        if ml.bahan_id not in latest_opname_bahan_map:
+            latest_opname_bahan_map[ml.bahan_id] = ml
+
     sekolah = Sekolah.query.first()
     return render_template(
         "stock_opname.html",
@@ -2175,6 +2328,9 @@ def stock_opname_page():
         opname_logs=opname_logs,
         rekap=rekap,
         sekolah=sekolah,
+        bahan_list_all=bahan_list_all, 
+        latest_opname_bahan_map=latest_opname_bahan_map, 
+        opname_bahan_logs=opname_bahan_logs
     )
 
 
@@ -2250,6 +2406,59 @@ def stock_opname_simpan():
         "success" if saved_count else "warning",
     )
     return redirect(url_for("stock_opname_page", semester_kode=sem.kode))
+
+@app.route("/stock-opname/simpan-bahan", methods=["POST"])
+@roles_required("admin", "kaprog", "teknisi")
+def stock_opname_simpan_bahan():
+    semester_kode = request.form.get("semester_kode", "").strip()
+    sem = Semester.query.filter_by(kode=semester_kode).first() or get_active_semester()
+    petugas = session.get("nama_lengkap", "Teknisi Lab")[:150]
+
+    raw_ids = request.form.getlist("bahan_id")
+    checked_ids = []
+    for rid in raw_ids:
+        try:
+            bid = int(rid)
+            if request.form.get(f"audit_bahan_{bid}") == "1":
+                checked_ids.append(bid)
+        except ValueError:
+            continue
+
+    bahan_map = {
+        b.id: b for b in Bahan.query.filter(Bahan.id.in_(checked_ids)).all()
+    } if checked_ids else {}
+
+    saved = 0
+    for bid in checked_ids:
+        bh = bahan_map.get(bid)
+        if not bh:
+            continue
+        stok_fisik = request.form.get(f"fisik_{bid}", type=float)
+        if stok_fisik is None or stok_fisik < 0:
+            continue
+        catatan = request.form.get(f"catatan_bahan_{bid}", "").strip()[:200]
+
+        stok_lama = round(bh.stok_tersedia, 2)
+        stok_baru = round(stok_fisik, 2)
+        bh.stok_tersedia = stok_baru
+
+        db.session.add(MutasiBahan(
+            bahan_id=bh.id,
+            jenis_mutasi="OPNAME",
+            jumlah=round(abs(stok_baru - stok_lama), 2),
+            stok_sebelum=stok_lama,
+            stok_sesudah=stok_baru,
+            penerima_snapshot=f"Stock Opname ({sem.kode})",
+            keperluan=catatan or f"Stock Opname akhir semester ({fmt_qty(stok_lama)} -> {fmt_qty(stok_baru)} {bh.satuan})",
+            semester_kode=sem.kode,
+            semester_label=sem.label,
+            petugas=petugas,
+        ))
+        saved += 1
+
+    db.session.commit()
+    flash(f"Stock Opname Bahan berhasil disimpan untuk {saved} jenis bahan ({sem.label}).", "success" if saved else "warning")
+    return redirect(url_for("stock_opname_page", tab="bahan", semester_kode=sem.kode))
 
 @app.route("/stock-opname/export-csv")
 @roles_required("admin", "kaprog", "kepsek", "teknisi")

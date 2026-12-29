@@ -55,6 +55,8 @@ class Rombel(db.Model):
     wali_kelas = db.Column(db.String(150))
     ruang = db.Column(db.String(100))
     semester_id = db.Column(db.String(10))
+    jenis_rombel = db.Column(db.String(10), index=True)
+    jenis_rombel_str = db.Column(db.String(50))
 
     # Kolom Soft Delete
     is_active = db.Column(db.Boolean, nullable=False, default=True, index=True)

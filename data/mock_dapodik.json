@@ -28,6 +28,8 @@
         "nama": "X TJKT 1",
         "tingkat_pendidikan_id_str": "Kelas 10",
         "semester_id": "20261",
+        "jenis_rombel": "1", 
+        "jenis_rombel_str": "Kelas",
         "id_ruang_str": "LAB TKJ 1",
         "ptk_id_str": "Budi Santoso, S.Kom",
         "jurusan_id_str": "Teknik Jaringan Komputer dan Telekomunikasi"
@@ -37,6 +39,8 @@
         "nama": "XI TJKT 1",
         "tingkat_pendidikan_id_str": "Kelas 11",
         "semester_id": "20261",
+        "jenis_rombel": "1", 
+        "jenis_rombel_str": "Kelas",
         "id_ruang_str": "LAB TKJ 2",
         "ptk_id_str": "Rina Wijaya, S.T",
         "jurusan_id_str": "Teknik Jaringan Komputer dan Telekomunikasi"
@@ -46,6 +50,8 @@
         "nama": "XII TJKT 1",
         "tingkat_pendidikan_id_str": "Kelas 12",
         "semester_id": "20261",
+        "jenis_rombel": "1", 
+        "jenis_rombel_str": "Kelas",
         "id_ruang_str": "LAB SERVER",
         "ptk_id_str": "Andi Pratama, M.Kom",
         "jurusan_id_str": "Teknik Jaringan Komputer dan Telekomunikasi"

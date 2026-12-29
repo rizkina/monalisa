@@ -1,11 +1,11 @@
 {% extends "base.html" %}
-{% block title %}Laporan Penggunaan & Perbaikan - NetLab TKJ{% endblock %}
+{% block title %}Laporan Lab - MONALISA{% endblock %}
 {% block content %}
 <style>
     @media print {
         nav, .no-print, .alert { display: none !important; }
         body { background: #fff !important; }
-        .container { max-width: 100% !important; padding: 0 !important; }
+        .container, .container-fluid { max-width: 100% !important; padding: 0 !important; }
         .card { box-shadow: none !important; border: 1px solid #ddd !important; }
         .print-header { display: block !important; }
     }
@@ -15,44 +15,83 @@
 <div class="print-header d-none text-center border-bottom border-2 border-dark pb-2 mb-3">
     <h5 class="fw-bold mb-0">{{ sekolah.nama if sekolah else 'SMK NEGERI LAB TKJ' }}</h5>
     <div class="small">{{ sekolah.alamat_jalan if sekolah else '' }} {{ sekolah.kabupaten_kota if sekolah else '' }}</div>
+    <div class="fw-bold mt-1">
+        {% if tab == 'bahan' %}
+            LAPORAN PERSEDIAAN &amp; MUTASI BAHAN / SPAREPART LAB
+        {% else %}
+            LAPORAN PENGGUNAAN &amp; PERBAIKAN INVENTARIS LAB
+        {% endif %}
+    </div>
     <div class="small">
         {{ selected_semester.label if selected_semester else 'Semua Semester' }}
         {% if start_date or end_date %} ({{ start_date or '...' }} s.d. {{ end_date or '...' }}){% endif %}
     </div>
-    <div class="fw-bold mt-1">LAPORAN PENGGUNAAN & PERBAIKAN INVENTARIS LAB TKJ</div>
-    <div class="small">Periode: {{ start_date }} s.d. {{ end_date }}</div>
 </div>
 
+<!-- Header Halaman -->
 <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2 no-print">
     <div>
-        <h3 class="fw-bold mb-0"><i class="bi bi-file-earmark-bar-graph me-2 text-primary"></i>Laporan Penggunaan & Perbaikan</h3>
-        <small class="text-muted">Ringkasan pemakaian alat praktik, riwayat perbaikan, dan ekspor Excel (.xlsx / CSV).</small>
+        <h3 class="fw-bold mb-0"><i class="bi bi-file-earmark-bar-graph me-2 text-primary"></i>Laporan &amp; Rekapitulasi Lab</h3>
+        <small class="text-muted">Ringkasan pemakaian aset tetap, riwayat perbaikan, persediaan bahan/sparepart, &amp; ekspor Excel.</small>
     </div>
     <div class="d-flex flex-wrap gap-2">
-        <a href="{{ url_for('laporan_export_excel', semester_kode=semester_kode, start_date=start_date, end_date=end_date, kategori=kategori_filter) }}"
-           class="btn btn-success btn-sm">
-            <i class="bi bi-file-earmark-excel-fill me-1"></i>Download Excel (.xlsx)
-        </a>
+        {% if tab == 'bahan' %}
+            <a href="{{ url_for('laporan_export_bahan_excel', semester_kode=semester_kode, start_date=start_date, end_date=end_date, kategori=kategori_filter) }}"
+               class="btn btn-success btn-sm">
+                <i class="bi bi-file-earmark-excel-fill me-1"></i>Download Excel Bahan (.xlsx)
+            </a>
+        {% else %}
+            <a href="{{ url_for('laporan_export_excel', semester_kode=semester_kode, start_date=start_date, end_date=end_date, kategori=kategori_filter) }}"
+               class="btn btn-success btn-sm">
+                <i class="bi bi-file-earmark-excel-fill me-1"></i>Download Excel Lengkap (.xlsx)
+            </a>
+        {% endif %}
         <button type="button" onclick="window.print()" class="btn btn-dark btn-sm">
             <i class="bi bi-printer me-1"></i>Cetak / Simpan PDF
         </button>
     </div>
 </div>
 
-<!-- Filter Periode -->
+<!-- Tab Navigasi -->
+<ul class="nav nav-tabs mb-3 no-print">
+    <li class="nav-item">
+        <a class="nav-link {% if tab != 'bahan' %}active fw-bold{% endif %}"
+           href="{{ url_for('laporan', tab='aset', semester_kode=semester_kode, start_date=start_date, end_date=end_date) }}">
+            <i class="bi bi-pc-display me-1"></i>Laporan Aset Tetap (Pinjam &amp; Perbaikan)
+        </a>
+    </li>
+    <li class="nav-item">
+        <a class="nav-link {% if tab == 'bahan' %}active fw-bold{% endif %}"
+           href="{{ url_for('laporan', tab='bahan', semester_kode=semester_kode, start_date=start_date, end_date=end_date) }}">
+            <i class="bi bi-boxes me-1"></i>Laporan Bahan &amp; Sparepart
+        </a>
+    </li>
+</ul>
+
+<!-- Filter Semester, Tanggal, & Kategori -->
 <div class="card border-0 shadow-sm mb-3 no-print">
     <div class="card-body py-2">
         <form method="GET" action="{{ url_for('laporan') }}" class="row g-2 align-items-end small">
+            <input type="hidden" name="tab" value="{{ tab }}">
             <div class="col-md-3">
+                <label class="form-label mb-1">Semester / Tahun Ajaran</label>
+                <select name="semester_kode" class="form-select form-select-sm">
+                    <option value="all" {% if semester_kode == 'all' %}selected{% endif %}>Semua Semester</option>
+                    {% for s in semesters %}
+                    <option value="{{ s.kode }}" {% if semester_kode == s.kode %}selected{% endif %}>{{ s.label }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="col-md-2">
                 <label class="form-label mb-1">Dari Tanggal</label>
                 <input type="date" name="start_date" value="{{ start_date }}" class="form-control form-control-sm">
             </div>
-            <div class="col-md-3">
+            <div class="col-md-2">
                 <label class="form-label mb-1">Sampai Tanggal</label>
                 <input type="date" name="end_date" value="{{ end_date }}" class="form-control form-control-sm">
             </div>
-            <div class="col-md-4">
-                <label class="form-label mb-1">Kategori Barang</label>
+            <div class="col-md-3">
+                <label class="form-label mb-1">Kategori</label>
                 <select name="kategori" class="form-select form-select-sm">
                     <option value="">Semua Kategori</option>
                     {% for kat in kategori_list %}
@@ -67,7 +106,8 @@
     </div>
 </div>
 
-<!-- Ringkasan Statistik -->
+{% if tab != 'bahan' %}
+<!-- ==================== KONTEN TAB 1: ASET TETAP ==================== -->
 <div class="row g-3 mb-4">
     <div class="col-6 col-md-3"><div class="card border-0 shadow-sm"><div class="card-body"><div class="small text-muted">Total Peminjaman</div><div class="fs-3 fw-bold text-primary">{{ ringkasan.total_pinjam }}</div></div></div></div>
     <div class="col-6 col-md-3"><div class="card border-0 shadow-sm"><div class="card-body"><div class="small text-muted">Masih Dipinjam</div><div class="fs-3 fw-bold text-warning">{{ ringkasan.masih_dipinjam }}</div></div></div></div>
@@ -113,24 +153,15 @@
 
 <!-- Tabel Detail Penggunaan -->
 <div class="card border-0 shadow-sm mb-4">
-    <div class="card-header bg-white py-2 d-flex justify-content-between align-items-center">
+    <div class="card-header bg-white py-2 d-flex flex-wrap justify-content-between align-items-center gap-2">
         <h6 class="fw-bold mb-0 small">Rincian Penggunaan / Peminjaman Barang ({{ pinjam_rows|length }})</h6>
-        <div class="col-md-3">
-            <label class="form-label mb-1">Semester / Tahun Ajaran</label>
-            <select name="semester_kode" class="form-select form-select-sm">
-                <option value="all" {% if semester_kode == 'all' %}selected{% endif %}>Semua Semester</option>
-                {% for s in semesters %}
-                <option value="{{ s.kode }}" {% if semester_kode == s.kode %}selected{% endif %}>{{ s.label }}</option>
-                {% endfor %}
-            </select>
-        </div>
         <div class="btn-group btn-group-sm no-print">
             <a href="{{ url_for('laporan_export_peminjaman', fmt='xlsx', semester_kode=semester_kode, start_date=start_date, end_date=end_date, kategori=kategori_filter) }}"
-            class="btn btn-success">
+               class="btn btn-success">
                 <i class="bi bi-file-earmark-excel-fill me-1"></i>Export Excel (.xlsx)
             </a>
             <a href="{{ url_for('laporan_export_peminjaman', fmt='csv', semester_kode=semester_kode, start_date=start_date, end_date=end_date, kategori=kategori_filter) }}"
-            class="btn btn-outline-secondary">
+               class="btn btn-outline-secondary">
                 CSV
             </a>
         </div>
@@ -160,24 +191,15 @@
 
 <!-- Tabel Detail Perbaikan -->
 <div class="card border-0 shadow-sm">
-    <div class="card-header bg-white py-2 d-flex justify-content-between align-items-center">
+    <div class="card-header bg-white py-2 d-flex flex-wrap justify-content-between align-items-center gap-2">
         <h6 class="fw-bold mb-0 small">Rincian Perbaikan / Maintenance Barang ({{ perbaikan_rows|length }})</h6>
-        <div class="col-md-3">
-            <label class="form-label mb-1">Semester / Tahun Ajaran</label>
-            <select name="semester_kode" class="form-select form-select-sm">
-                <option value="all" {% if semester_kode == 'all' %}selected{% endif %}>Semua Semester</option>
-                {% for s in semesters %}
-                <option value="{{ s.kode }}" {% if semester_kode == s.kode %}selected{% endif %}>{{ s.label }}</option>
-                {% endfor %}
-            </select>
-        </div>
         <div class="btn-group btn-group-sm no-print">
             <a href="{{ url_for('laporan_export_perbaikan', fmt='xlsx', semester_kode=semester_kode, start_date=start_date, end_date=end_date, kategori=kategori_filter) }}"
-            class="btn btn-success">
+               class="btn btn-success">
                 <i class="bi bi-file-earmark-excel-fill me-1"></i>Export Excel (.xlsx)
             </a>
             <a href="{{ url_for('laporan_export_perbaikan', fmt='csv', semester_kode=semester_kode, start_date=start_date, end_date=end_date, kategori=kategori_filter) }}"
-            class="btn btn-outline-secondary">
+               class="btn btn-outline-secondary">
                 CSV
             </a>
         </div>
@@ -185,7 +207,7 @@
     <div class="table-responsive">
         <table class="table table-sm table-hover mb-0 small">
             <thead class="table-light">
-                <tr><th>Tgl Lapor</th><th>Barang</th><th>Pelapor & Keluhan</th><th>Teknisi & Tindakan</th><th>Status</th></tr>
+                <tr><th>Tgl Lapor</th><th>Barang</th><th>Pelapor &amp; Keluhan</th><th>Teknisi &amp; Tindakan</th><th>Status</th></tr>
             </thead>
             <tbody>
                 {% for r in perbaikan_rows %}
@@ -203,4 +225,86 @@
         </table>
     </div>
 </div>
+
+{% else %}
+<!-- ==================== KONTEN TAB 2: BAHAN & SPAREPART ==================== -->
+<div class="row g-3 mb-4">
+    <div class="col-6 col-md-3"><div class="card border-0 shadow-sm"><div class="card-body"><div class="small text-muted">Total Jenis Bahan</div><div class="fs-3 fw-bold text-primary">{{ ringkasan_bahan.total_jenis }}</div></div></div></div>
+    <div class="col-6 col-md-3"><div class="card border-0 shadow-sm"><div class="card-body"><div class="small text-muted">Stok Menipis</div><div class="fs-3 fw-bold text-danger">{{ ringkasan_bahan.stok_menipis }}</div></div></div></div>
+    <div class="col-6 col-md-3"><div class="card border-0 shadow-sm"><div class="card-body"><div class="small text-muted">Total Mutasi Periode</div><div class="fs-3 fw-bold text-dark">{{ ringkasan_bahan.total_transaksi }}</div></div></div></div>
+    <div class="col-6 col-md-3"><div class="card border-0 shadow-sm"><div class="card-body"><div class="small text-muted">Dipakai Perbaikan</div><div class="fs-3 fw-bold text-warning">{{ ringkasan_bahan.transaksi_perbaikan }}</div></div></div></div>
+</div>
+
+<!-- Rekap Pergerakan Per Bahan -->
+<div class="card border-0 shadow-sm mb-4">
+    <div class="card-header bg-white py-2">
+        <h6 class="fw-bold mb-0 small">Rekapitulasi Persediaan Bahan &amp; Sparepart</h6>
+    </div>
+    <div class="table-responsive">
+        <table class="table table-sm table-hover mb-0 small">
+            <thead class="table-light">
+                <tr>
+                    <th>Kode &amp; Nama Bahan</th>
+                    <th>Kategori</th>
+                    <th class="text-end">Masuk</th>
+                    <th class="text-end">Pakai Praktik</th>
+                    <th class="text-end">Pakai Perbaikan</th>
+                    <th class="text-end">Stok Akhir Saat Ini</th>
+                    <th class="text-center">Status</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for item in rekap_bahan %}
+                {% set bh = item.bahan %}
+                <tr>
+                    <td><code>{{ bh.kode_bahan }}</code> <strong>{{ bh.nama_bahan }}</strong></td>
+                    <td>{{ bh.kategori }}</td>
+                    <td class="text-end text-success">+{{ fmt_qty(item.masuk) }} {{ bh.satuan }}</td>
+                    <td class="text-end text-primary">{{ fmt_qty(item.praktik) }} {{ bh.satuan }}</td>
+                    <td class="text-end text-warning">{{ fmt_qty(item.perbaikan) }} {{ bh.satuan }}</td>
+                    <td class="text-end fw-bold">{{ fmt_qty(bh.stok_tersedia) }} {{ bh.satuan }}</td>
+                    <td class="text-center">
+                        {% if bh.stok_tersedia <= bh.stok_minimum %}
+                            <span class="badge bg-danger">Menipis</span>
+                        {% else %}
+                            <span class="badge bg-success">Aman</span>
+                        {% endif %}
+                    </td>
+                </tr>
+                {% else %}
+                <tr><td colspan="7" class="text-center text-muted py-3">Belum ada data bahan.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<!-- Rincian Log Mutasi -->
+<div class="card border-0 shadow-sm">
+    <div class="card-header bg-white py-2">
+        <h6 class="fw-bold mb-0 small">Rincian Log Mutasi Bahan ({{ mutasi_rows|length }})</h6>
+    </div>
+    <div class="table-responsive">
+        <table class="table table-sm table-hover mb-0 small">
+            <thead class="table-light">
+                <tr><th>Waktu</th><th>Bahan</th><th>Jenis</th><th>Jumlah</th><th>Penerima / Perangkat</th><th>Keperluan</th></tr>
+            </thead>
+            <tbody>
+                {% for m in mutasi_rows %}
+                <tr>
+                    <td>{{ m.tanggal.strftime('%d/%m/%Y %H:%M') }}</td>
+                    <td><code>{{ m.bahan.kode_bahan }}</code> {{ m.bahan.nama_bahan }}</td>
+                    <td>{{ m.jenis_mutasi }}</td>
+                    <td><strong>{{ fmt_qty(m.jumlah) }} {{ m.bahan.satuan }}</strong> ({{ fmt_qty(m.stok_sebelum) }} &rarr; {{ fmt_qty(m.stok_sesudah) }})</td>
+                    <td>{{ m.penerima_snapshot or '-' }}</td>
+                    <td>{{ m.keperluan }}</td>
+                </tr>
+                {% else %}
+                <tr><td colspan="6" class="text-center text-muted py-3">Belum ada mutasi pada periode ini.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endif %}
 {% endblock %}
